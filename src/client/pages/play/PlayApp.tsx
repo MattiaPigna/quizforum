@@ -325,7 +325,7 @@ function QuestionPad({
     );
   }
 
-  if (answered) {
+  if (answered && !(q.revisable && q.type !== 'closest')) {
     return (
       <div className="flex flex-1 flex-col">
         {top}
@@ -370,13 +370,18 @@ function QuestionPad({
             key={i}
             onPointerDown={() => !state.paused && onAnswer(String(i))}
             className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl p-3 text-white shadow-lg transition-transform active:scale-95"
-            style={{ background: answerColor(i) }}
+            style={{
+              background: answerColor(i),
+              outline: answered && state.myAnswer === opt ? '5px solid #fff' : undefined,
+              opacity: answered && state.myAnswer !== opt ? 0.55 : 1,
+            }}
           >
             <span className="text-3xl">{ANSWER_SHAPES[i]}</span>
             <span className="text-lg font-bold leading-tight">{opt}</span>
           </button>
         ))}
       </div>
+      {answered && q.revisable && <p className="mt-3 text-center text-sm text-muted">Puoi cambiare risposta finché il tempo non scade</p>}
       {err}
     </div>
   );

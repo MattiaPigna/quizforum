@@ -3,6 +3,8 @@ import { useCallback, useState } from 'react';
 import { useEffect, useRef } from 'react';
 import type { HostState, ServerMessage } from '../../../shared/types';
 import { RPS_EMOJI, RPS_LABEL } from '../../../shared/types';
+import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
+import { useCountdown } from '../../lib/theme';
 import { useGameSocket } from '../../lib/socket';
 import { getHostKey } from '../../lib/host';
 import { answerColor, ANSWER_SHAPES } from '../../lib/theme';
@@ -114,6 +116,11 @@ function Lobby({ s }: { s: HostState }) {
 
 function Intro({ s }: { s: HostState }) {
   const q = s.question!;
+  const isAnswer = ['choice', 'truefalse', 'fastest', 'closest', 'buzzer'].includes(q.type);
+  if (isAnswer) {
+    // la domanda si legge, le risposte arrivano all'apertura
+    return <SlideCanvas slide={q as SlideData} hideOptions className="h-full w-full" overlay={<SlideHud s={s} />} body={<span />} />;
+  }
   return (
     <div className="m-auto flex max-w-[80vw] flex-col items-center gap-[2vw] text-center">
       <div className="anim-up text-[2vw] text-muted">{q.index + 1} di {q.total}</div>
@@ -123,104 +130,85 @@ function Intro({ s }: { s: HostState }) {
   );
 }
 
+function InfoSlide({ s }: { s: HostState }) {
+  return <SlideCanvas slide={s.question! as SlideData} className="h-full w-full" />;
+}
+
+/** timer e contatori sovrapposti alla diapositiva (coordinate 1600x900) */
+function SlideHud({ s }: { s: HostState }) {
+  const q = s.question!;
+  const ms = useCountdown(s.endsAt, s.paused, s.remainingMs);
+  const total = q.timeLimit * 1000;
+  return (
+    <>
+      <div className="absolute left-[24px] top-[14px] text-[22px] font-bold text-white/80" style={{ textShadow: '0 2px 4px rgba(0,0,0,.4)' }}>
+        {q.index + 1}/{q.total} · {TYPE_LABEL[q.type]} · {q.points} punti
+      </div>
+      {s.phase === 'question' && !q.hideCountdown && (
+        <>
+          <div className="absolute right-[24px] top-[14px] flex h-[120px] w-[120px] flex-col items-center justify-center rounded-full bg-black/45 text-white">
+            <span className="font-display text-[60px] leading-none tabular-nums" style={{ color: ms < 5000 ? '#ff5a5a' : '#fff' }}>
+              {s.paused ? '⏸' : Math.ceil(ms / 1000)}
+            </span>
+          </div>
+          <div className="absolute bottom-0 left-0 h-[10px] bg-[var(--fq-accent)] transition-[width] duration-100 ease-linear" style={{ width: `${Math.max(0, Math.min(100, (ms / total) * 100))}%`, background: ms < 5000 ? '#ff5a5a' : undefined }} />
+        </>
+      )}
+      {(s.phase === 'question' || s.phase === 'closed') && (
+        <div className="absolute right-[24px] top-[146px] rounded-full bg-black/45 px-4 py-1 text-[24px] font-bold text-white tabular-nums">
+          {s.answeredCount}/{s.onlineCount}
+        </div>
+      )}
+      {s.phase === 'closed' && (
+        <div className="anim-pop absolute left-1/2 top-[232px] -translate-x-1/2 rounded-full bg-[var(--fq-accent)] px-8 py-2 font-display text-[34px] text-[#111] shadow-xl">
+          Risposte chiuse
+        </div>
+      )}
+      <div className="absolute bottom-[16px] right-[24px] text-[18px] text-white/70">
+        Entra: <b>{s.joinUrl.replace(/^https?:\/\//, '')}</b> · {s.onlineCount} online
+      </div>
+    </>
+  );
+}
+
 function QuestionView({ s, reveal = false }: { s: HostState; reveal?: boolean }) {
   const q = s.question!;
   const r = s.reveal;
-  const maxDist = Math.max(1, ...(r?.distribution ?? [1]));
-  const hasOptions = q.type === 'choice' || q.type === 'truefalse' || q.type === 'fastest';
-
-  return (
-    <div className="flex h-full flex-col gap-[1.5vw] p-[2.5vw]">
-      <div className="flex items-start gap-[2vw]">
-        <div className="flex-1">
-          <div className="mb-[0.6vw] text-[1.3vw] text-muted">
-            Domanda {q.index + 1}/{q.total} · {TYPE_LABEL[q.type]} · {q.points} punti
-          </div>
-          <h1 className="font-display text-[3.2vw] leading-tight">{q.text}</h1>
-        </div>
-        {s.phase === 'closed' && (
-          <div className="anim-pop rounded-2xl bg-accent px-[1.5vw] py-[0.8vw] text-center font-display text-[1.8vw]">
-            Risposte chiuse
-            <div className="text-[1.1vw] opacity-70">{s.answeredCount} risposte</div>
-          </div>
-        )}
-        {s.phase === 'question' && (
-          <div className="flex flex-col items-center">
-            <div className="flex h-[8vw] w-[8vw] items-center justify-center rounded-full bg-surface">
-              <TimerNumber endsAt={s.endsAt} paused={s.paused} remainingMs={s.remainingMs} className="text-[4vw]" />
-            </div>
-            <div className="mt-2 text-[1.2vw] text-muted tabular-nums">{s.answeredCount}/{s.onlineCount} risposte</div>
-          </div>
-        )}
+  let body: React.ReactNode = undefined;
+  if (q.type === 'buzzer' && !reveal) body = <div className="w-[900px]" style={{ zoom: 2.2 }}><BuzzQueue s={s} /></div>;
+  if (q.type === 'closest' && !reveal) {
+    body = (
+      <div className="text-center font-display text-[56px] text-white" style={{ textShadow: '0 3px 8px rgba(0,0,0,.4)' }}>
+        {s.phase === 'closed' ? 'Chi si è avvicinato di più?' : 'Scrivi un numero sul telefono!'}
       </div>
-
-      {s.phase === 'question' && <TimerBar endsAt={s.endsAt} paused={s.paused} remainingMs={s.remainingMs} total={q.timeLimit} />}
-
-      <div className="flex min-h-0 flex-1 gap-[2vw]">
-        {q.image && (
-          <div className="flex min-h-0 flex-1 items-center justify-center">
-            <img src={q.image} className="max-h-full max-w-full rounded-2xl object-contain shadow-2xl" alt="" />
-          </div>
-        )}
-
-        <div className="flex min-h-0 flex-1 flex-col justify-center">
-          {hasOptions && (
-            <div className={`grid gap-[1.2vw] ${q.options.length > 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              {q.options.map((opt, i) => {
-                const isCorrect = reveal && r?.correct === i;
-                const dim = reveal && !isCorrect;
-                const count = r?.distribution[i] ?? 0;
-                return (
-                  <div
-                    key={i}
-                    className="relative flex items-center gap-[1vw] overflow-hidden rounded-2xl px-[1.5vw] py-[1.4vw] text-white shadow-xl transition-all duration-500"
-                    style={{ background: answerColor(i), opacity: dim ? 0.3 : 1, transform: isCorrect ? 'scale(1.03)' : undefined }}
-                  >
-                    {reveal && (
-                      <div className="absolute inset-y-0 left-0 bg-black/20 transition-[width] duration-700" style={{ width: `${(count / maxDist) * 100}%` }} />
-                    )}
-                    <span className="relative text-[2.4vw]">{ANSWER_SHAPES[i]}</span>
-                    <span className="relative flex-1 text-[2.2vw] font-bold leading-tight">{opt}</span>
-                    {reveal && <span className="relative font-display text-[2.2vw] tabular-nums">{count}</span>}
-                    {isCorrect && <span className="relative text-[2.6vw]">✓</span>}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {q.type === 'closest' && !reveal && (
-            <p className="text-center text-[2.4vw] text-muted">
-              {s.phase === 'closed' ? 'Chi si è avvicinato di più?' : 'Scrivi un numero sul telefono: vince chi si avvicina di più!'}
-            </p>
-          )}
-
-          {q.type === 'buzzer' && !reveal && <BuzzQueue s={s} />}
-
-          {reveal && r && (q.type === 'closest' || q.type === 'buzzer' || q.type === 'fastest') && (
-            <div className="mt-[1.5vw] flex flex-col items-center gap-[1vw] text-center">
-              {r.numericAnswer != null && q.type === 'closest' && (
-                <div className="anim-pop font-display text-[5vw] text-accent">{r.numericAnswer}</div>
-              )}
-              {r.answerText && <div className="anim-pop font-display text-[3.5vw] text-accent">{r.answerText}</div>}
-              {r.winners.length > 0 ? (
-                r.winners.map((w, i) => (
-                  <div key={w.id} className="anim-up flex items-center gap-[1vw] rounded-2xl bg-surface px-[2vw] py-[0.8vw] text-[2vw]" style={{ animationDelay: `${0.2 + i * 0.15}s` }}>
-                    <span className="font-display">{['🥇', '🥈', '🥉'][i] ?? ''}</span>
-                    <b>{w.nickname}</b>
-                    {w.value && <span className="text-muted">{w.value}</span>}
-                    <span className="font-display text-correct">+{w.points}</span>
-                  </div>
-                ))
-              ) : (
-                <p className="text-[2vw] text-muted">Nessun vincitore</p>
-              )}
-            </div>
-          )}
-        </div>
+    );
+  }
+  if (reveal && r && (q.type === 'closest' || q.type === 'buzzer')) {
+    body = (
+      <div className="flex flex-col items-center gap-4">
+        {q.type === 'closest' && r.numericAnswer != null && <div className="anim-pop font-display text-[110px] leading-none text-[var(--fq-accent)]">{r.numericAnswer}</div>}
+        {q.type === 'buzzer' && r.answerText && <div className="anim-pop font-display text-[80px] leading-none text-[var(--fq-accent)]">{r.answerText}</div>}
+        <div style={{ zoom: 1.6 }}><Winners s={s} /></div>
       </div>
-      <JoinFooter s={s} />
+    );
+  }
+  const winnersOverlay = reveal && r && r.winners.length > 0 && (q.type === 'fastest' || ((q.type === 'choice' || q.type === 'truefalse') && r.winners.length)) ? (
+    <div className="absolute bottom-[40px] left-[60px] flex gap-3">
+      {r.winners.slice(0, 3).map((w, i) => (
+        <div key={w.id} className="anim-up rounded-2xl bg-black/60 px-5 py-2 text-[28px] text-white" style={{ animationDelay: `${0.3 + i * 0.15}s` }}>
+          {['🥇', '🥈', '🥉'][i]} <b>{w.nickname}</b> {w.value && <span className="opacity-70">{w.value}</span>} <span className="text-[#4dff5a]">+{w.points}</span>
+        </div>
+      ))}
     </div>
+  ) : null;
+  return (
+    <SlideCanvas
+      slide={q as SlideData}
+      className="h-full w-full"
+      reveal={reveal && r ? { correct: r.correct, distribution: r.distribution } : undefined}
+      body={body}
+      overlay={<><SlideHud s={s} />{winnersOverlay}</>}
+    />
   );
 }
 
@@ -307,17 +295,6 @@ function Podium({ s }: { s: HostState }) {
 }
 
 // ---------------- slide e minigiochi ----------------
-
-function InfoSlide({ s }: { s: HostState }) {
-  const q = s.question!;
-  return (
-    <div className="m-auto flex max-w-[85vw] flex-col items-center gap-[2vw] p-[2vw] text-center">
-      {q.image && <img src={q.image} className="anim-pop max-h-[45vh] rounded-3xl object-contain shadow-2xl" alt="" />}
-      <h1 className="anim-pop font-display text-[6vw] leading-tight text-accent">{q.text}</h1>
-      {q.subtitle && <p className="anim-up text-[2.6vw]" style={{ animationDelay: '.2s' }}>{q.subtitle}</p>}
-    </div>
-  );
-}
 
 function MiniTop({ s, extra }: { s: HostState; extra?: React.ReactNode }) {
   const q = s.question!;

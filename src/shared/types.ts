@@ -34,6 +34,39 @@ export interface Question {
   penalty?: number;
   /** rps: numero di round */
   rounds?: number;
+
+  // --- proprietà avanzate (pannello proprietà dello Studio) ---
+  /** Diapositiva: non viene giocata */
+  hidden?: boolean;
+  /** Diapositiva: mescola l'ordine delle risposte a ogni partita */
+  shuffle?: boolean;
+  /** Diapositiva: note per il presentatore (visibili solo in regia) */
+  notes?: string;
+  /** Tempistica: secondi prima che si aprano le risposte (vuoto = impostazione globale) */
+  delay?: number;
+  /** Tempistica: nasconde il countdown sul maxischermo */
+  hideCountdown?: boolean;
+  /** Risposte: il giocatore può cambiare risposta finché sono aperte */
+  revisable?: boolean;
+  /** Punti: punti a fine tempo (vuoto = bonus velocità globale) */
+  pointsLow?: number;
+  /** Punti: tolti per risposta sbagliata (scelta multipla / vero-falso / più veloce) */
+  wrongPenalty?: number;
+  /** Punti: tolti a chi non risponde */
+  noAnswerPenalty?: number;
+  /** Bonus velocità: punti extra ai primi 3 che rispondono giusto */
+  bonus?: [number, number, number];
+  /** Riscontro: non mostra la risposta giusta sul maxischermo */
+  hideCorrect?: boolean;
+  /** Riscontro: i telefoni non mostrano giusto/sbagliato */
+  noIndividualFeedback?: boolean;
+  /** Flusso: avanza da sola dopo N secondi (slide di testo) */
+  autoAdvance?: number;
+  /** Design */
+  bgColor1?: string;
+  bgColor2?: string;
+  bgImage?: string;
+  layout?: 'auto' | 'list' | 'grid';
 }
 
 export interface Quiz {
@@ -152,6 +185,14 @@ export interface QuestionPublic {
   timeLimit: number;
   points: number;
   rounds?: number;
+  hideCountdown?: boolean;
+  hideCorrect?: boolean;
+  noIndividualFeedback?: boolean;
+  revisable?: boolean;
+  bgColor1?: string;
+  bgColor2?: string;
+  bgImage?: string;
+  layout?: 'auto' | 'list' | 'grid';
 }
 
 export interface RevealInfo {

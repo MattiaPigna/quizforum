@@ -100,6 +100,14 @@ export class Game {
   loadQuiz(quiz: Quiz) {
     this.clearTimers();
     this.quiz = structuredClone(quiz);
+    // "Modalità mescola": ordine delle risposte casuale a ogni partita
+    for (const q of this.quiz.questions) {
+      if (q.shuffle && (q.type === 'choice' || q.type === 'fastest') && q.options.length > 1) {
+        const order = q.options.map((_, i) => i).sort(() => Math.random() - 0.5);
+        q.options = order.map((i) => q.options[i]);
+        q.correct = order.indexOf(q.correct);
+      }
+    }
     this.gameId = 'g_' + crypto.randomBytes(6).toString('hex');
     this.startedAt = Date.now();
     this.qIndex = -1;
@@ -145,8 +153,11 @@ export class Game {
   next() {
     const q = this.q;
     switch (this.phase) {
-      case 'lobby':
-        return this.startItem(0);
+      case 'lobby': {
+        const first = this.nextVisible(0);
+        if (first < 0) throw new Error('Tutte le diapositive sono nascoste.');
+        return this.startItem(first);
+      }
       case 'intro':
         if (q?.type === 'info') return this.advance();
         return this.openQuestion();
@@ -177,12 +188,20 @@ export class Game {
   }
 
   private advance() {
-    if (this.hasNext()) this.startItem(this.qIndex + 1);
+    const n = this.nextVisible(this.qIndex + 1);
+    if (n >= 0) this.startItem(n);
     else this.finish();
   }
 
+  /** prossima diapositiva non nascosta a partire da i (-1 se finite) */
+  private nextVisible(i: number) {
+    const list = this.quiz?.questions ?? [];
+    for (; i < list.length; i++) if (!list[i].hidden) return i;
+    return -1;
+  }
+
   hasNext() {
-    return !!this.quiz && this.qIndex + 1 < this.quiz.questions.length;
+    return !!this.quiz && this.nextVisible(this.qIndex + 1) >= 0;
   }
 
   private get q(): Question | undefined {
@@ -201,7 +220,10 @@ export class Game {
     }
     this.phase = 'intro';
     if (q.type !== 'info') {
-      this.timer = setTimeout(() => this.openQuestion(), this.settings.introSeconds * 1000);
+      const delay = q.delay ?? this.settings.introSeconds;
+      this.timer = setTimeout(() => this.openQuestion(), Math.max(0, delay) * 1000);
+    } else if (q.autoAdvance && q.autoAdvance > 0) {
+      this.timer = setTimeout(() => this.phase === 'intro' && this.qIndex === i && this.advance(), q.autoAdvance * 1000);
     }
     this.changed();
   }
@@ -297,7 +319,8 @@ export class Game {
 
   answer(playerId: string, qIndex: number, value: string, clientTs: number) {
     const q = this.requireOpen(playerId, qIndex);
-    if (this.answers.has(playerId)) return; // doppione: ignorato
+    // risposta rivedibile: si può cambiare finché le risposte sono aperte
+    if (this.answers.has(playerId) && !(q.revisable && q.type !== 'fastest' && q.type !== 'rps')) return;
     value = String(value).slice(0, 40);
 
     if (q.type === 'rps') {
@@ -461,29 +484,59 @@ export class Game {
     switch (q.type) {
       case 'choice':
       case 'truefalse': {
-        for (const [id, a] of this.answers) {
+        const fastestCorrect: string[] = [];
+        for (const [id, a] of [...this.answers.entries()].sort((x, y) => x[1].ms - y[1].ms)) {
           const p = this.players.get(id);
           if (!p) continue;
           const idx = Number(a.value);
-          distribution[idx]++;
+          if (a.value !== '') distribution[idx]++;
           a.correct = idx === q.correct;
-          if (!a.correct) continue;
-          const minPct = Math.max(0, Math.min(100, s.speedBonusMinPct)) / 100;
-          const speed = s.speedBonus ? 1 - (1 - minPct) * Math.min(1, a.ms / limitMs) : 1;
+          if (!a.correct) {
+            // penalità per risposta sbagliata
+            if (q.wrongPenalty) {
+              a.points = -q.wrongPenalty;
+              p.score -= q.wrongPenalty;
+            }
+            continue;
+          }
+          const frac = Math.min(1, a.ms / limitMs);
+          let base: number;
+          if (q.pointsLow != null) base = q.points - (q.points - q.pointsLow) * frac; // punti a inizio → fine tempo
+          else {
+            const minPct = Math.max(0, Math.min(100, s.speedBonusMinPct)) / 100;
+            base = q.points * (s.speedBonus ? 1 - (1 - minPct) * frac : 1);
+          }
           const streakMult = s.streakBonus ? 1 + Math.min((p.streak * s.streakBonusPct) / 100, s.streakBonusMaxPct / 100) : 1;
-          a.points = Math.round(q.points * speed * streakMult);
+          a.points = Math.round(base * streakMult);
+          // bonus ai primi 3 che rispondono giusto
+          const bonus = q.bonus?.[fastestCorrect.length] ?? 0;
+          if (bonus) a.points += bonus;
+          fastestCorrect.push(id);
           p.score += a.points;
           p.correctCount++;
           p.streak++;
+          if (fastestCorrect.length <= 3 && q.bonus?.some((b) => b > 0)) winners.push({ id, nickname: p.nickname, value: (a.ms / 1000).toFixed(2) + ' s', points: a.points });
         }
-        for (const p of this.players.values()) if (!this.answers.get(p.id)?.correct) p.streak = 0;
+        for (const p of this.players.values()) {
+          if (!this.answers.get(p.id)?.correct) p.streak = 0;
+          // penalità per chi non risponde
+          if (q.noAnswerPenalty && !this.answers.has(p.id)) {
+            p.score -= q.noAnswerPenalty;
+            this.answers.set(p.id, { value: '', ms: 0, correct: false, points: -q.noAnswerPenalty });
+          }
+        }
         break;
       }
       case 'fastest': {
         const sorted = [...this.answers.entries()].sort((a, b) => a[1].ms - b[1].ms);
-        for (const [, a] of sorted) {
+        for (const [id, a] of sorted) {
           distribution[Number(a.value)]++;
           a.correct = Number(a.value) === q.correct;
+          if (!a.correct && q.wrongPenalty) {
+            a.points = -q.wrongPenalty;
+            const p = this.players.get(id);
+            if (p) p.score -= q.wrongPenalty;
+          }
         }
         const first = sorted.find(([, a]) => a.correct);
         if (first) {
@@ -580,7 +633,7 @@ export class Game {
     }
 
     this.reveal = {
-      correct: ['choice', 'truefalse', 'fastest'].includes(q.type) ? q.correct : undefined,
+      correct: ['choice', 'truefalse', 'fastest'].includes(q.type) && !q.hideCorrect ? q.correct : undefined,
       numericAnswer: q.numericAnswer,
       answerText: q.answerText,
       distribution,
@@ -730,6 +783,8 @@ export class Game {
     return {
       index: this.qIndex, total: this.quiz.questions.length, type: q.type, text: q.text, subtitle: q.subtitle, image: q.image,
       options: this.optionsOf(q), timeLimit: q.timeLimit, points: q.points, rounds: q.rounds,
+      hideCountdown: q.hideCountdown, hideCorrect: q.hideCorrect, noIndividualFeedback: q.noIndividualFeedback, revisable: q.revisable,
+      bgColor1: q.bgColor1, bgColor2: q.bgColor2, bgImage: q.bgImage, layout: q.layout,
     };
   }
 
@@ -852,7 +907,9 @@ export class Game {
       lockedOut: this.lockedOut.has(id),
       buzzPosition: buzzIdx >= 0 ? buzzIdx + 1 : undefined,
       result: showResult && q && SCORED_TYPES.includes(q.type)
-        ? { correct: a ? a.correct : null, points: a?.points ?? 0, answer: answerLabel }
+        ? q.noIndividualFeedback
+          ? { correct: null, points: 0, answer: answerLabel }
+          : { correct: a ? a.correct : null, points: a?.points ?? 0, answer: answerLabel }
         : undefined,
       reveal: showResult ? this.reveal : undefined,
       mini: this.miniPlayer(id),
