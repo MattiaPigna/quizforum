@@ -47,7 +47,7 @@ export class Tunnel {
     const personal = !!(hostname && token);
     // tunnel personale (dominio tuo, indirizzo fisso) oppure tunnel rapido con indirizzo casuale
     const args = personal
-      ? ['tunnel', '--no-autoupdate', 'run', '--token', token]
+      ? ['tunnel', '--no-autoupdate', '--url', `http://localhost:${this.port}`, 'run', '--token', token]
       : ['tunnel', '--no-autoupdate', '--url', `http://localhost:${this.port}`];
     const p = spawn(bin, args, { windowsHide: true });
     this.proc = p;
