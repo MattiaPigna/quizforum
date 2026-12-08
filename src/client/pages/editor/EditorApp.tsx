@@ -1,24 +1,40 @@
 // Editor dei quiz.
 import { useEffect, useState } from 'react';
-import type { Question, QuestionType, Quiz } from '../../../shared/types';
+import type { Question, QuestionType, Quiz, Settings } from '../../../shared/types';
+import { DEFAULT_SETTINGS, TIMED_TYPES, TYPE_INFO } from '../../../shared/types';
 import { hostApi, getHostKey } from '../../lib/host';
 import { answerColor, ANSWER_SHAPES } from '../../lib/theme';
 import { TYPE_LABEL } from '../../components/common';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+let defaults = { time: DEFAULT_SETTINGS.defaultTime, points: DEFAULT_SETTINGS.defaultPoints };
+
 function newQuestion(type: QuestionType = 'choice'): Question {
-  return {
-    id: uid(),
-    type,
-    text: '',
-    options: type === 'choice' || type === 'fastest' ? ['', '', '', ''] : [],
-    correct: 0,
-    timeLimit: type === 'buzzer' ? 30 : 20,
-    points: type === 'fastest' ? 1500 : 1000,
-    ...(type === 'buzzer' ? { penalty: 250, answerText: '' } : {}),
-    ...(type === 'closest' ? { numericAnswer: 0 } : {}),
-  };
+  const base: Question = { id: uid(), type, text: '', options: [], correct: 0, timeLimit: defaults.time, points: defaults.points };
+  switch (type) {
+    case 'choice':
+    case 'fastest':
+      return { ...base, options: ['', '', '', ''], points: type === 'fastest' ? Math.round(defaults.points * 1.5) : defaults.points };
+    case 'buzzer':
+      return { ...base, timeLimit: 30, penalty: Math.round(defaults.points / 4), answerText: '' };
+    case 'closest':
+      return { ...base, numericAnswer: 0 };
+    case 'tap':
+      return { ...base, text: 'Gara di tap: tocca più veloce che puoi!', timeLimit: 10 };
+    case 'reaction':
+      return { ...base, text: 'Riflessi: tocca appena diventa verde!', timeLimit: 5 };
+    case 'rps':
+      return { ...base, text: 'Sasso carta forbice contro il banco', timeLimit: 10, rounds: 3 };
+    case 'draw':
+      return { ...base, text: 'Estrazione a sorte', timeLimit: 6, points: 0 };
+    case 'info':
+      return { ...base, text: 'Titolo', subtitle: '', timeLimit: 0, points: 0 };
+    case 'scores':
+      return { ...base, text: 'Classifica', timeLimit: 0, points: 0 };
+    default:
+      return base;
+  }
 }
 
 export function EditorApp() {
@@ -27,7 +43,10 @@ export function EditorApp() {
   const [error, setError] = useState('');
 
   const load = () => hostApi<Quiz[]>('/api/quizzes').then(setQuizzes).catch((e) => setError(e.message));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    hostApi<Settings>('/api/settings').then((st) => (defaults = { time: st.defaultTime, points: st.defaultPoints })).catch(() => {});
+  }, []);
 
   if (!getHostKey() || error) return <div className="p-10 text-xl">{error || 'Apri l\'editor dalla regia.'}</div>;
   if (editing) return <QuizEditor initial={editing} onClose={() => { setEditing(null); load(); }} />;
@@ -122,6 +141,12 @@ function QuizEditor({ initial, onClose }: { initial: Quiz; onClose: () => void }
           onChange={(e) => update((x) => { x.title = e.target.value; })}
         />
         <span className="text-sm text-muted">{msg || (saved ? '' : 'Modifiche non salvate')}</span>
+        <BulkTools onApply={(time, points) => update((x) => {
+          for (const qq of x.questions) {
+            if (time != null && TIMED_TYPES.includes(qq.type) && !['tap', 'reaction', 'rps'].includes(qq.type)) qq.timeLimit = time;
+            if (points != null && ['choice', 'truefalse', 'closest'].includes(qq.type)) qq.points = points;
+          }
+        })} />
         <button className="btn btn-accent ml-auto" onClick={save}>Salva</button>
       </header>
 
@@ -179,12 +204,21 @@ function QuizEditor({ initial, onClose }: { initial: Quiz; onClose: () => void }
 
 function AddQuestion({ onAdd }: { onAdd: (t: QuestionType) => void }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <button className="btn btn-accent" onClick={() => setOpen(true)}>+ Domanda</button>;
+  if (!open) return <button className="btn btn-accent" onClick={() => setOpen(true)}>+ Aggiungi</button>;
+  const groups = ['Domande', 'Minigiochi', 'Slide'] as const;
   return (
-    <div className="grid gap-1 rounded-xl border border-soft p-2">
-      {(Object.keys(TYPE_LABEL) as QuestionType[]).map((t) => (
-        <button key={t} className="btn justify-start text-sm" onClick={() => { onAdd(t); setOpen(false); }}>{TYPE_LABEL[t]}</button>
+    <div className="grid gap-2 rounded-xl border border-soft p-2">
+      {groups.map((g) => (
+        <div key={g}>
+          <div className="px-1 pb-1 text-xs font-bold uppercase text-muted">{g}</div>
+          <div className="grid gap-1">
+            {(Object.keys(TYPE_INFO) as QuestionType[]).filter((t) => TYPE_INFO[t].group === g).map((t) => (
+              <button key={t} className="btn justify-start text-sm" title={TYPE_INFO[t].help} onClick={() => { onAdd(t); setOpen(false); }}>{TYPE_INFO[t].label}</button>
+            ))}
+          </div>
+        </div>
       ))}
+      <button className="btn text-sm" onClick={() => setOpen(false)}>Annulla</button>
     </div>
   );
 }
@@ -192,7 +226,7 @@ function AddQuestion({ onAdd }: { onAdd: (t: QuestionType) => void }) {
 function validate(quiz: Quiz): Record<number, string> {
   const out: Record<number, string> = {};
   quiz.questions.forEach((q, i) => {
-    if (!q.text.trim()) out[i] = 'Manca il testo della domanda.';
+    if (!q.text.trim() && q.type !== 'scores') out[i] = 'Manca il testo.';
     else if ((q.type === 'choice' || q.type === 'fastest') && q.options.some((o) => !o.trim())) out[i] = 'Compila tutte le risposte.';
     else if ((q.type === 'choice' || q.type === 'fastest') && q.correct >= q.options.length) out[i] = 'Scegli la risposta giusta.';
     else if (q.type === 'closest' && !Number.isFinite(q.numericAnswer)) out[i] = 'Inserisci il numero esatto.';
@@ -224,6 +258,8 @@ function QuestionForm({
   const setType = (t: QuestionType) => onChange((x) => {
     const fresh = newQuestion(t);
     x.type = t;
+    if (!TIMED_TYPES.includes(t)) x.timeLimit = fresh.timeLimit;
+    if (t === 'rps') x.rounds ??= 3;
     if ((t === 'choice' || t === 'fastest') && x.options.length < 2) x.options = fresh.options;
     if (t === 'truefalse') x.correct = Math.min(x.correct, 1);
     if (t === 'closest' && x.numericAnswer == null) x.numericAnswer = 0;
@@ -251,25 +287,28 @@ function QuestionForm({
       <label className="block">
         <span className="mb-1 block text-sm text-muted">Tipo</span>
         <select className="input" value={q.type} onChange={(e) => setType(e.target.value as QuestionType)}>
-          {(Object.keys(TYPE_LABEL) as QuestionType[]).map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+          {(['Domande', 'Minigiochi', 'Slide'] as const).map((g) => (
+            <optgroup key={g} label={g}>
+              {(Object.keys(TYPE_INFO) as QuestionType[]).filter((t) => TYPE_INFO[t].group === g).map((t) => <option key={t} value={t}>{TYPE_INFO[t].label}</option>)}
+            </optgroup>
+          ))}
         </select>
-        <span className="mt-1 block text-xs text-muted">
-          {{
-            choice: 'Tutti rispondono; più sei veloce, più punti prendi.',
-            truefalse: 'Vero o falso; più sei veloce, più punti prendi.',
-            fastest: 'Vince solo il primo che risponde correttamente.',
-            buzzer: 'I giocatori premono il pulsante e rispondono a voce; giudichi tu dalla regia.',
-            closest: 'I giocatori scrivono un numero; vincono i 3 più vicini.',
-          }[q.type]}
-        </span>
+        <span className="mt-1 block text-xs text-muted">{TYPE_INFO[q.type].help}</span>
       </label>
 
       <label className="block">
-        <span className="mb-1 block text-sm text-muted">Testo della domanda</span>
+        <span className="mb-1 block text-sm text-muted">{q.type === 'info' || q.type === 'scores' ? 'Titolo' : TYPE_INFO[q.type].group === 'Minigiochi' ? 'Testo sul maxischermo' : 'Testo della domanda'}</span>
         <textarea className="input min-h-24 text-lg" value={q.text} onChange={(e) => onChange((x) => { x.text = e.target.value; })} />
       </label>
 
-      <div>
+      {q.type === 'info' && (
+        <label className="block">
+          <span className="mb-1 block text-sm text-muted">Sottotitolo</span>
+          <input className="input" value={q.subtitle ?? ''} onChange={(e) => onChange((x) => { x.subtitle = e.target.value; })} />
+        </label>
+      )}
+
+      {q.type !== 'scores' && <div>
         <span className="mb-1 block text-sm text-muted">Immagine (facoltativa)</span>
         <div className="flex items-center gap-3">
           {q.image && <img src={q.image} className="h-24 rounded-lg object-cover" alt="" />}
@@ -279,7 +318,7 @@ function QuestionForm({
           </label>
           {q.image && <button className="btn" onClick={() => onChange((x) => { delete x.image; })}>Rimuovi</button>}
         </div>
-      </div>
+      </div>}
 
       {(q.type === 'choice' || q.type === 'fastest') && (
         <div>
@@ -330,11 +369,38 @@ function QuestionForm({
         </label>
       )}
 
-      <div className="grid grid-cols-3 gap-3">
-        {num('Tempo (secondi)', q.timeLimit, (n) => onChange((x) => { x.timeLimit = Math.max(5, Math.min(300, n || 5)); }), { min: 5, max: 300 })}
-        {num('Punti', q.points, (n) => onChange((x) => { x.points = Math.max(0, n || 0); }), { min: 0, step: 100 })}
-        {q.type === 'buzzer' && num('Penalità se sbaglia', q.penalty, (n) => onChange((x) => { x.penalty = Math.max(0, n || 0); }), { min: 0, step: 50 })}
-      </div>
+      {q.type !== 'info' && q.type !== 'scores' && (
+        <div className="grid grid-cols-3 gap-3">
+          {TIMED_TYPES.includes(q.type) && num(q.type === 'rps' ? 'Tempo per round (s)' : q.type === 'reaction' ? 'Tempo dopo il verde (s)' : 'Tempo (secondi)', q.timeLimit, (n) => onChange((x) => { x.timeLimit = Math.max(3, Math.min(300, n || 3)); }), { min: 3, max: 300 })}
+          {num(q.type === 'rps' ? 'Punti ai sopravvissuti' : ['tap', 'reaction', 'closest'].includes(q.type) ? 'Punti al 1° (2°: 60%, 3°: 30%)' : q.type === 'draw' ? 'Punti all\'estratto' : 'Punti', q.points, (n) => onChange((x) => { x.points = Math.max(0, n || 0); }), { min: 0, step: 100 })}
+          {q.type === 'buzzer' && num('Penalità se sbaglia', q.penalty, (n) => onChange((x) => { x.penalty = Math.max(0, n || 0); }), { min: 0, step: 50 })}
+          {q.type === 'rps' && num('Numero di round', q.rounds ?? 3, (n) => onChange((x) => { x.rounds = Math.max(1, Math.min(10, n || 1)); }), { min: 1, max: 10 })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Cambia tempo o punti di tutte le domande in un colpo solo */
+function BulkTools({ onApply }: { onApply: (time: number | null, points: number | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [time, setTime] = useState('');
+  const [points, setPoints] = useState('');
+  if (!open) return <button className="btn text-sm" onClick={() => setOpen(true)}>⏱ Tempo/punti per tutte</button>;
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-soft p-1">
+      <input className="input w-24 py-1" placeholder="secondi" type="number" value={time} onChange={(e) => setTime(e.target.value)} />
+      <input className="input w-28 py-1" placeholder="punti" type="number" value={points} onChange={(e) => setPoints(e.target.value)} />
+      <button
+        className="btn btn-accent text-sm"
+        onClick={() => {
+          onApply(time ? Math.max(5, Math.min(300, Number(time))) : null, points ? Math.max(0, Number(points)) : null);
+          setOpen(false);
+        }}
+      >
+        Applica alle domande
+      </button>
+      <button className="btn text-sm" onClick={() => setOpen(false)}>✕</button>
     </div>
   );
 }

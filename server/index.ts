@@ -28,10 +28,33 @@ export interface RunningServer {
 }
 
 type Conn =
-  | { ws: WebSocket; role: 'player'; profileId: string }
+  | { ws: WebSocket; role: 'player'; profileId: string; last?: string }
   | { ws: WebSocket; role: 'show' | 'regia' };
 
 const BROADCAST_MS = 150; // invii raggruppati: al massimo ~7 aggiornamenti al secondo
+
+/** tiene solo i campi noti, con tipi e limiti corretti */
+function sanitizeSettings(raw: Settings): Settings {
+  const out = { ...DEFAULT_SETTINGS };
+  const clamp = (v: unknown, min: number, max: number, def: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : def;
+  };
+  for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    const def = DEFAULT_SETTINGS[k];
+    const v = raw[k];
+    if (typeof def === 'boolean') (out as any)[k] = typeof v === 'boolean' ? v : def;
+    else if (typeof def === 'string') (out as any)[k] = typeof v === 'string' ? v.slice(0, 120) : def;
+  }
+  out.introSeconds = clamp(raw.introSeconds, 0, 30, DEFAULT_SETTINGS.introSeconds);
+  out.leaderboardSize = clamp(raw.leaderboardSize, 3, 30, DEFAULT_SETTINGS.leaderboardSize);
+  out.speedBonusMinPct = clamp(raw.speedBonusMinPct, 0, 100, DEFAULT_SETTINGS.speedBonusMinPct);
+  out.streakBonusPct = clamp(raw.streakBonusPct, 0, 100, DEFAULT_SETTINGS.streakBonusPct);
+  out.streakBonusMaxPct = clamp(raw.streakBonusMaxPct, 0, 500, DEFAULT_SETTINGS.streakBonusMaxPct);
+  out.defaultTime = clamp(raw.defaultTime, 5, 300, DEFAULT_SETTINGS.defaultTime);
+  out.defaultPoints = clamp(raw.defaultPoints, 0, 100000, DEFAULT_SETTINGS.defaultPoints);
+  return out;
+}
 
 export function lanAddresses(): string[] {
   const out: string[] = [];
@@ -45,12 +68,22 @@ export function lanAddresses(): string[] {
 export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const store = new Store(opts.dataDir);
   const auth = new Auth(store);
-  if (store.quizzes.length === 0) {
+  // quiz di esempio sempre disponibile (non tocca i quiz dell'utente)
+  if (!store.quizzes.some((q) => q.id === 'demo-v2')) {
     store.quizzes.push(demoQuiz());
     store.save('quizzes');
   }
-  // chiave segreta per maxischermo e regia, rigenerata a ogni avvio
-  const hostKey = process.env.FQ_HOST_KEY || crypto.randomBytes(12).toString('base64url');
+  // chiave segreta per maxischermo e regia
+  // salvata su disco: dopo un riavvio regia e maxischermo già aperti si ricollegano da soli
+  const keyFile = path.join(opts.dataDir, 'host.key');
+  let hostKey = process.env.FQ_HOST_KEY || '';
+  if (!hostKey) {
+    try { hostKey = fs.readFileSync(keyFile, 'utf8').trim(); } catch { /* primo avvio */ }
+    if (!hostKey) {
+      hostKey = crypto.randomBytes(12).toString('base64url');
+      fs.writeFileSync(keyFile, hostKey);
+    }
+  }
   let lanIps = lanAddresses();
   setInterval(() => (lanIps = lanAddresses()), 10_000).unref();
   let port = opts.port;
@@ -61,11 +94,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   // ---------- broadcast raggruppato ----------
   let dirty = false;
-  game.onChange = () => (dirty = true);
+  game.onChange = (urgent) => {
+    dirty = true;
+    if (urgent) setImmediate(broadcast); // es. il "verde" del gioco dei riflessi
+  };
   const send = (ws: WebSocket, msg: ServerMessage) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   };
-  const broadcast = () => {
+  function broadcast() {
     if (!dirty) return;
     dirty = false;
     const showMsg = JSON.stringify({ t: 'host_state', state: game.hostState(false) } satisfies ServerMessage);
@@ -76,10 +112,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       else if (c.role === 'regia') c.ws.send((regiaMsg ??= JSON.stringify({ t: 'host_state', state: game.hostState(true) })));
       else if (c.role === 'player') {
         const st = game.playerState(c.profileId);
-        if (st) c.ws.send(JSON.stringify({ t: 'player_state', state: st } satisfies ServerMessage));
+        if (!st) continue;
+        // invia al telefono solo se il suo stato è cambiato (meno traffico con centinaia di giocatori)
+        const msg = JSON.stringify({ t: 'player_state', state: st } satisfies ServerMessage);
+        if (msg !== c.last) {
+          c.last = msg;
+          c.ws.send(msg);
+        }
       }
     }
-  };
+  }
   setInterval(broadcast, BROADCAST_MS).unref();
 
   game.onKick = (id) => {
@@ -186,7 +228,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   app.get('/api/settings', requireHost, (_req, res) => res.json(store.settings));
   app.put('/api/settings', requireHost, wrap((req) => {
-    const s = { ...DEFAULT_SETTINGS, ...store.settings, ...(req.body as Partial<Settings>) };
+    const s = sanitizeSettings({ ...DEFAULT_SETTINGS, ...store.settings, ...(req.body as Partial<Settings>) });
     store.settings = s;
     store.save('settings');
     game.onChange();
@@ -255,6 +297,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           conns.delete(c);
         }
       }
+      if (!game.canJoin(profile.id)) return ws.close(4004, 'partita già iniziata');
       conn = { ws, role: 'player', profileId: profile.id };
       game.join(profile);
       const st = game.playerState(profile.id);
@@ -284,6 +327,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (conn.role === 'player') {
           if (msg.t === 'answer') game.answer(conn.profileId, msg.qIndex, msg.value, msg.clientTs);
           else if (msg.t === 'buzz') game.buzz(conn.profileId, msg.qIndex, msg.clientTs);
+          else if (msg.t === 'tap') game.tap(conn.profileId, msg.qIndex, msg.count);
+          else if (msg.t === 'react') game.react(conn.profileId, msg.qIndex, msg.reactionMs);
           else throw new Error('Comando non permesso.');
         } else if (conn.role === 'regia' && msg.t === 'cmd') {
           handleCommand(msg);
@@ -315,8 +360,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       case 'next': return game.next();
       case 'pause': return game.pause();
       case 'resume': return game.resume();
-      case 'add_time': return game.addTime(Math.max(1, Math.min(120, m.seconds)));
-      case 'close_question': return game.closeQuestion();
+      case 'add_time': return game.addTime(Math.max(-120, Math.min(300, Number(m.seconds) || 0)));
+      case 'close_question': return game.lock();
+      case 'reveal': return game.doReveal();
+      case 'goto': return game.goto(Number(m.index));
       case 'judge_buzz': return game.judgeBuzz(m.correct);
       case 'adjust_score': return game.adjustScore(m.playerId, m.delta);
       case 'kick': return game.kick(m.playerId);

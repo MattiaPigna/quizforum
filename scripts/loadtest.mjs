@@ -37,6 +37,27 @@ function bot(i, cookie) {
       }
       if (m.t !== 'player_state') return;
       const s = m.state;
+      const q0 = s.question;
+      // minigiochi
+      if (s.phase === 'question' && q0?.type === 'tap' && lastQ !== q0.index) {
+        lastQ = q0.index;
+        let taps = 0;
+        const iv = setInterval(() => { taps += 1 + Math.floor(Math.random() * 3); ws.send(JSON.stringify({ t: 'tap', reqId: ++reqId, qIndex: q0.index, count: taps })); }, 250);
+        setTimeout(() => clearInterval(iv), q0.timeLimit * 1000);
+        return;
+      }
+      if (s.phase === 'question' && q0?.type === 'reaction' && s.mini?.reactionGo && lastQ !== q0.index) {
+        lastQ = q0.index;
+        const ms = 180 + Math.floor(Math.random() * 400);
+        setTimeout(() => { sent.set(++reqId, Date.now()); stats.answers++; ws.send(JSON.stringify({ t: 'react', reqId, qIndex: q0.index, reactionMs: ms })); }, ms);
+        return;
+      }
+      if (s.phase === 'question' && q0?.type === 'rps' && s.mini?.rpsAlive && !s.answered && lastQ !== q0.index + '_' + s.mini.rpsRound) {
+        lastQ = q0.index + '_' + s.mini.rpsRound;
+        setTimeout(() => { const id = ++reqId; sent.set(id, Date.now()); stats.answers++; ws.send(JSON.stringify({ t: 'answer', reqId: id, qIndex: q0.index, value: 'RPS'[Math.floor(Math.random() * 3)], clientTs: Date.now() })); }, 300 + Math.random() * 3000);
+        return;
+      }
+      if (q0 && ['tap', 'reaction', 'rps', 'draw', 'info', 'scores'].includes(q0.type)) return;
       if (s.phase === 'question' && s.question && s.question.index !== lastQ && !s.answered) {
         lastQ = s.question.index;
         const q = s.question;
@@ -90,7 +111,7 @@ await new Promise((r) => regia.on('open', r));
 const cmd = (c) => regia.send(JSON.stringify({ t: 'cmd', reqId: ++rid, ...c }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-cmd({ cmd: 'load_quiz', quizId: 'demo' });
+cmd({ cmd: 'load_quiz', quizId: 'demo-v2' });
 await wait(500);
 console.log(`Lobby: ${state.playerCount} giocatori, ${state.onlineCount} online`);
 cmd({ cmd: 'next' });
@@ -106,9 +127,18 @@ while (state.phase !== 'final') {
       await wait(400);
     }
   }
-  if (state.phase === 'reveal') {
+  if (state.phase === 'closed') {
+    console.log(`  ${state.question.index + 1} (${state.question.type}) chiusa con ${state.answeredCount} risposte -> rivelo`);
+    cmd({ cmd: 'next' });
+    await wait(300);
+  } else if (state.phase === 'intro' && state.question?.type === 'info') {
+    console.log(`Slide: ${state.question.text}`);
+    cmd({ cmd: 'next' });
+    await wait(300);
+  } else if (state.phase === 'reveal') {
     const q = state.question;
-    console.log(`Domanda ${q.index + 1} (${q.type}): ${state.answeredCount} risposte, distribuzione ${JSON.stringify(state.reveal.distribution)}, vincitori ${state.reveal.winners.map((w) => w.nickname + ' +' + w.points).join(', ') || '-'}`);
+    const extra = q.type === 'rps' ? ` round ${state.mini.rps.round}: banco ${state.mini.rps.house}, eliminati ${state.mini.rps.eliminated}, rimasti ${state.mini.rps.alive}` : '';
+    console.log(`${q.index + 1} (${q.type}): distribuzione ${JSON.stringify(state.reveal.distribution)}${extra}, vincitori ${state.reveal.winners.slice(0, 3).map((w) => w.nickname + ' ' + (w.value ?? '') + ' +' + w.points).join(', ') || '-'}${state.reveal.winners.length > 3 ? ' (+' + (state.reveal.winners.length - 3) + ')' : ''}`);
     cmd({ cmd: 'next' });
     await wait(300);
   } else if (state.phase === 'leaderboard') {

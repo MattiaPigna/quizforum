@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { useCountdown } from '../lib/theme';
+import { TYPE_INFO } from '../../shared/types';
 
 export function Qr({ text, size = 240 }: { text: string; size?: number }) {
   const [src, setSrc] = useState('');
@@ -58,10 +59,6 @@ export function RankDelta({ rank, prevRank }: { rank: number; prevRank: number }
   return <span className={d > 0 ? 'text-correct' : 'text-wrong'}>{d > 0 ? `▲${d}` : `▼${-d}`}</span>;
 }
 
-export const TYPE_LABEL: Record<string, string> = {
-  choice: 'Scelta multipla',
-  truefalse: 'Vero o falso',
-  fastest: 'Fastest finger',
-  buzzer: 'Buzzer',
-  closest: 'Più vicino vince',
-};
+export const TYPE_LABEL: Record<string, string> = Object.fromEntries(
+  Object.entries(TYPE_INFO).map(([k, v]) => [k, v.label]),
+);

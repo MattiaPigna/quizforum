@@ -10,7 +10,7 @@ type Outgoing = ClientMessage extends infer M ? (M extends { reqId: number } ? O
 let clockOffset = 0; // serverTime - localTime
 export const serverNow = () => Date.now() + clockOffset;
 
-export type ConnStatus = 'connecting' | 'open' | 'closed' | 'kicked' | 'unauthorized';
+export type ConnStatus = 'connecting' | 'open' | 'closed' | 'kicked' | 'unauthorized' | 'locked';
 
 interface Pending {
   msg: ClientMessage;
@@ -95,6 +95,12 @@ export function useGameSocket(
         clearInterval(syncTimer);
         if (wsRef.current === ws) wsRef.current = null;
         if (stopped) return;
+        if (ev.code === 4004) {
+          // partita iniziata e ingresso in ritardo non consentito: riprova ogni 10 s
+          setStatus('locked');
+          retryTimer = window.setTimeout(connect, 10_000);
+          return;
+        }
         if (ev.code === 4001 || ev.code === 4003) {
           setStatus('unauthorized');
           return;

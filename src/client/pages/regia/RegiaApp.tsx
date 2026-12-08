@@ -1,6 +1,7 @@
 // Regia: il pannello del presentatore.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { HostCommand, HostState, PlayerPublic, Quiz, ServerMessage, Settings } from '../../../shared/types';
+import type { HostCommand, HostState, PlayerPublic, Question, Quiz, ServerMessage, Settings } from '../../../shared/types';
+import { DEFAULT_SETTINGS, SCORED_TYPES } from '../../../shared/types';
 import { useGameSocket } from '../../lib/socket';
 import { getHostKey, hostApi, hostUrl } from '../../lib/host';
 import { Avatar, Qr, TimerNumber, TYPE_LABEL } from '../../components/common';
@@ -8,8 +9,9 @@ import { Avatar, Qr, TimerNumber, TYPE_LABEL } from '../../components/common';
 const PHASE_LABEL: Record<string, string> = {
   idle: 'Nessun quiz caricato',
   lobby: 'Sala d\'attesa',
-  intro: 'Presentazione domanda',
+  intro: 'Presentazione',
   question: 'Risposte aperte',
+  closed: 'Risposte chiuse',
   reveal: 'Risposta rivelata',
   leaderboard: 'Classifica',
   final: 'Partita finita',
@@ -19,6 +21,7 @@ export function RegiaApp() {
   const key = getHostKey();
   const [state, setState] = useState<HostState | null>(null);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [tab, setTab] = useState<'game' | 'settings'>('game');
   const [toast, setToast] = useState('');
   const onMessage = useCallback((m: ServerMessage) => {
     if (m.t === 'host_state') setState(m.state);
@@ -42,51 +45,64 @@ export function RegiaApp() {
     if (!r.ok) flash(r.error ?? 'Errore');
   }, [send]);
 
-  // scorciatoie: spazio / freccia destra = avanti, P = pausa
+  // scorciatoie: spazio / freccia destra = avanti, P = pausa, R = rivela
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
-      if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); if (state && !['idle', 'final'].includes(state.phase)) cmd({ cmd: 'next' }); }
-      if (e.key.toLowerCase() === 'p' && state?.phase === 'question') cmd({ cmd: state.paused ? 'resume' : 'pause' });
+      if (!state || tab !== 'game') return;
+      if (e.key === ' ' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (!['idle', 'final'].includes(state.phase)) cmd({ cmd: 'next' });
+      }
+      if (e.key.toLowerCase() === 'p' && state.phase === 'question') cmd({ cmd: state.paused ? 'resume' : 'pause' });
+      if (e.key.toLowerCase() === 'r' && state.phase === 'closed') cmd({ cmd: 'reveal' });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state, cmd]);
+  }, [state, cmd, tab]);
 
   if (status === 'unauthorized') return <div className="p-10 text-xl">Chiave regia non valida. Apri la regia dal programma ForumQuiz.</div>;
   if (!state) return <div className="p-10 text-muted">Connessione al server…</div>;
 
   const quiz = quizzes.find((q) => q.id === state.quizId);
-  const currentQ = state.question ? quiz?.questions[state.question.index] : undefined;
 
   return (
     <div className="flex min-h-full flex-col bg-app">
       <header className="flex flex-wrap items-center gap-3 border-b border-soft px-5 py-3">
         <span className={`h-2.5 w-2.5 rounded-full ${status === 'open' ? 'bg-correct' : 'bg-wrong animate-pulse'}`} />
         <h1 className="font-display text-xl text-accent">ForumQuiz · Regia</h1>
-        <span className="text-sm text-muted">{state.quizTitle ?? ''}</span>
+        <nav className="ml-4 flex rounded-xl bg-surface p-1">
+          {([['game', '🎮 Partita'], ['settings', '⚙ Impostazioni']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-4 py-1.5 font-bold ${tab === k ? 'bg-accent' : 'text-muted'}`}>{l}</button>
+          ))}
+        </nav>
         <div className="ml-auto flex gap-2">
           <button className="btn" onClick={() => window.open(hostUrl('show'), '_blank')}>📺 Maxischermo</button>
           <button className="btn" onClick={() => window.open(hostUrl('editor'), '_blank')}>✏️ Editor quiz</button>
         </div>
       </header>
 
-      <div className="grid flex-1 gap-5 p-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-5">
-          <GamePanel state={state} quizzes={quizzes} currentQ={currentQ} cmd={cmd} />
-          <SettingsPanel state={state} onSaved={() => flash('Impostazioni salvate')} />
+      {tab === 'game' ? (
+        <div className="grid flex-1 gap-5 p-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1fr)] lg:grid-cols-2">
+          <div className="flex flex-col gap-5">
+            <GamePanel state={state} quizzes={quizzes} quiz={quiz} cmd={cmd} />
+            <JoinPanel state={state} />
+          </div>
+          <RunningOrder state={state} quiz={quiz} cmd={cmd} />
+          <PlayersPanel state={state} cmd={cmd} flash={flash} />
         </div>
-        <PlayersPanel state={state} cmd={cmd} flash={flash} />
-      </div>
+      ) : (
+        <SettingsPage initial={state.settings} onSaved={() => flash('Impostazioni salvate: valgono da subito')} />
+      )}
 
-      {toast && <div className="anim-up fixed bottom-5 left-1/2 -translate-x-1/2 rounded-xl bg-surface px-5 py-3 shadow-2xl">{toast}</div>}
+      {toast && <div className="anim-up fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-surface px-5 py-3 shadow-2xl">{toast}</div>}
     </div>
   );
 }
 
-function Panel({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
+function Panel({ title, children, right, className = '' }: { title: string; children: React.ReactNode; right?: React.ReactNode; className?: string }) {
   return (
-    <section className="rounded-2xl border border-soft bg-surface p-5">
+    <section className={`rounded-2xl border border-soft bg-surface p-5 ${className}`}>
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="font-display text-lg">{title}</h2>
         {right}
@@ -96,32 +112,42 @@ function Panel({ title, children, right }: { title: string; children: React.Reac
   );
 }
 
-function GamePanel({
-  state, quizzes, currentQ, cmd,
-}: { state: HostState; quizzes: Quiz[]; currentQ?: Quiz['questions'][number]; cmd: (c: HostCommand) => void }) {
+function solutionOf(q?: Question): string {
+  if (!q) return '';
+  switch (q.type) {
+    case 'closest': return String(q.numericAnswer ?? '');
+    case 'buzzer': return q.answerText ?? '';
+    case 'truefalse': return q.correct === 0 ? 'Vero' : 'Falso';
+    case 'choice':
+    case 'fastest': return q.options[q.correct] ?? '';
+    default: return '';
+  }
+}
+
+function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Quiz[]; quiz?: Quiz; cmd: (c: HostCommand) => void }) {
   const [selected, setSelected] = useState('');
   const q = state.question;
+  const current = q ? quiz?.questions[q.index] : undefined;
   const canLoad = state.phase === 'idle' || state.phase === 'final' || state.phase === 'lobby';
+  const type = q?.type;
+  const scored = type ? SCORED_TYPES.includes(type) : false;
 
-  const nextLabel = {
-    idle: '',
-    lobby: '▶ Inizia il quiz',
-    intro: '▶ Apri le risposte',
-    question: '⏹ Chiudi la domanda',
-    reveal: state.settings.showLeaderboardEveryQuestion && state.hasNext ? '▶ Mostra classifica' : state.hasNext ? '▶ Prossima domanda' : '🏆 Classifica finale',
-    leaderboard: state.hasNext ? '▶ Prossima domanda' : '🏆 Classifica finale',
-    final: '',
-  }[state.phase];
-
-  const current = state.buzzQueue.find((b) => b.status === 'current');
-
-  let solution = '';
-  if (currentQ) {
-    if (currentQ.type === 'closest') solution = String(currentQ.numericAnswer ?? '');
-    else if (currentQ.type === 'buzzer') solution = currentQ.answerText ?? '';
-    else if (currentQ.type === 'truefalse') solution = currentQ.correct === 0 ? 'Vero' : 'Falso';
-    else solution = currentQ.options[currentQ.correct] ?? '';
+  let nextLabel = '';
+  switch (state.phase) {
+    case 'lobby': nextLabel = '▶ Inizia il quiz'; break;
+    case 'intro': nextLabel = type === 'info' ? '▶ Avanti' : type && ['tap', 'reaction', 'rps', 'draw'].includes(type) ? '▶ Avvia il gioco' : '▶ Apri le risposte'; break;
+    case 'question': nextLabel = type === 'draw' ? '🎲 Mostra il vincitore' : '⏹ Chiudi le risposte'; break;
+    case 'closed': nextLabel = type === 'rps' ? '👁 Rivela la mossa del banco' : '👁 Rivela la risposta'; break;
+    case 'reveal':
+      if (type === 'rps' && state.mini?.rps && !state.mini.rps.done) nextLabel = '▶ Prossimo round';
+      else if (state.settings.showLeaderboardEveryQuestion && scored && state.hasNext) nextLabel = '▶ Mostra classifica';
+      else nextLabel = state.hasNext ? '▶ Avanti' : '🏆 Classifica finale';
+      break;
+    case 'leaderboard': nextLabel = state.hasNext ? '▶ Avanti' : '🏆 Classifica finale'; break;
   }
+
+  const buzzCurrent = state.buzzQueue.find((b) => b.status === 'current');
+  const solution = solutionOf(current);
 
   return (
     <Panel title="Partita" right={<span className="rounded-full bg-accent px-3 py-1 text-sm font-bold">{PHASE_LABEL[state.phase]}</span>}>
@@ -129,7 +155,7 @@ function GamePanel({
         <div className="mb-4 flex gap-2">
           <select className="input" value={selected} onChange={(e) => setSelected(e.target.value)}>
             <option value="">Scegli un quiz…</option>
-            {quizzes.map((qz) => <option key={qz.id} value={qz.id}>{qz.title} ({qz.questions.length} domande)</option>)}
+            {quizzes.map((qz) => <option key={qz.id} value={qz.id}>{qz.title} ({qz.questions.length} slide)</option>)}
           </select>
           <button
             className="btn btn-accent shrink-0"
@@ -147,26 +173,26 @@ function GamePanel({
       {q && state.phase !== 'lobby' && (
         <div className="mb-4 rounded-xl bg-app p-4">
           <div className="mb-1 flex justify-between text-sm text-muted">
-            <span>Domanda {q.index + 1}/{q.total} · {TYPE_LABEL[q.type]}</span>
-            {state.phase === 'question' && (
-              <span>
+            <span>{q.index + 1}/{q.total} · {TYPE_LABEL[q.type]}</span>
+            {state.phase === 'question' && type !== 'draw' && (
+              <span className="font-display text-lg">
                 <TimerNumber endsAt={state.endsAt} paused={state.paused} remainingMs={state.remainingMs} /> s
               </span>
             )}
           </div>
           <p className="text-lg font-bold">{q.text}</p>
-          {solution && <p className="mt-2 text-sm">Risposta giusta: <b className="text-correct">{solution}</b></p>}
-          {state.phase === 'question' && (
-            <p className="mt-2 text-sm text-muted">{state.answeredCount} risposte su {state.onlineCount} giocatori online</p>
+          {solution && <p className="mt-2 text-sm">Risposta giusta: <b className="text-correct">{solution}</b> <span className="text-muted">(la vedi solo tu)</span></p>}
+          {(state.phase === 'question' || state.phase === 'closed') && scored && (
+            <p className="mt-2 text-sm text-muted">{state.answeredCount} risposte · {state.onlineCount} giocatori online</p>
           )}
         </div>
       )}
 
-      {state.phase === 'question' && q?.type === 'buzzer' && (
-        <div className="mb-4 rounded-xl border-2 border-accent p-4">
-          {current ? (
+      {state.phase === 'question' && type === 'buzzer' && (
+        <div className="mb-4 rounded-xl border-2 border-[var(--fq-accent)] p-4">
+          {buzzCurrent ? (
             <>
-              <p className="mb-3 text-lg">Di turno: <b className="text-accent">{current.nickname}</b> ({(current.ms / 1000).toFixed(2)} s)</p>
+              <p className="mb-3 text-lg">Di turno: <b className="text-accent">{buzzCurrent.nickname}</b> ({(buzzCurrent.ms / 1000).toFixed(2)} s)</p>
               <div className="flex gap-2">
                 <button className="btn btn-correct flex-1 py-3 text-lg" onClick={() => cmd({ cmd: 'judge_buzz', correct: true })}>✓ Giusto</button>
                 <button className="btn btn-danger flex-1 py-3 text-lg" onClick={() => cmd({ cmd: 'judge_buzz', correct: false })}>✗ Sbagliato</button>
@@ -175,8 +201,8 @@ function GamePanel({
           ) : (
             <p className="text-muted">In attesa che qualcuno prema il pulsante…</p>
           )}
-          {state.buzzQueue.length > 1 && (
-            <p className="mt-3 text-sm text-muted">In coda: {state.buzzQueue.filter((b) => b.status === 'waiting').map((b) => b.nickname).join(', ') || '—'}</p>
+          {state.buzzQueue.filter((b) => b.status === 'waiting').length > 0 && (
+            <p className="mt-3 text-sm text-muted">In coda: {state.buzzQueue.filter((b) => b.status === 'waiting').map((b) => b.nickname).join(', ')}</p>
           )}
         </div>
       )}
@@ -187,22 +213,76 @@ function GamePanel({
             {nextLabel} <span className="text-xs opacity-60">(spazio)</span>
           </button>
         )}
-        {state.phase === 'question' && (
-          <>
-            <button className="btn" onClick={() => cmd({ cmd: state.paused ? 'resume' : 'pause' })}>{state.paused ? '▶ Riprendi' : '⏸ Pausa'}</button>
-            <button className="btn" onClick={() => cmd({ cmd: 'add_time', seconds: 10 })}>+10 s</button>
-          </>
-        )}
       </div>
 
+      {state.phase === 'question' && type !== 'draw' && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted">Tempo:</span>
+          <button className="btn" onClick={() => cmd({ cmd: state.paused ? 'resume' : 'pause' })}>{state.paused ? '▶ Riprendi' : '⏸ Pausa'}</button>
+          {[-10, -5, 5, 10, 30].map((s) => (
+            <button key={s} className="btn px-3" onClick={() => cmd({ cmd: 'add_time', seconds: s })}>{s > 0 ? `+${s}` : s} s</button>
+          ))}
+        </div>
+      )}
+
       {state.phase !== 'idle' && (
-        <div className="mt-4 flex gap-2 border-t border-soft pt-4">
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-soft pt-4">
           {state.phase !== 'final' && state.phase !== 'lobby' && (
             <button className="btn text-sm" onClick={() => confirm('Terminare la partita e mostrare la classifica finale?') && cmd({ cmd: 'end_game' })}>Termina partita</button>
           )}
           <button className="btn text-sm" onClick={() => confirm('Chiudere la partita? Il maxischermo torna alla schermata iniziale.') && cmd({ cmd: 'reset_game' })}>Chiudi partita</button>
         </div>
       )}
+    </Panel>
+  );
+}
+
+/** Scaletta: tutte le slide del quiz, con la possibilità di saltare a una qualsiasi */
+function RunningOrder({ state, quiz, cmd }: { state: HostState; quiz?: Quiz; cmd: (c: HostCommand) => void }) {
+  if (!quiz || state.phase === 'idle') {
+    return <Panel title="Scaletta"><p className="text-muted">Carica un quiz per vedere la scaletta.</p></Panel>;
+  }
+  const cur = state.question?.index ?? -1;
+  return (
+    <Panel title={`Scaletta (${quiz.questions.length})`}>
+      <div className="flex max-h-[75vh] flex-col gap-1 overflow-y-auto">
+        {quiz.questions.map((q, i) => {
+          const active = i === cur && state.phase !== 'lobby' && state.phase !== 'final';
+          return (
+            <div key={q.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? 'bg-accent' : i < cur ? 'opacity-50' : ''}`}>
+              <span className="w-6 text-right text-xs tabular-nums">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <div className={`text-[11px] ${active ? '' : 'text-muted'}`}>{TYPE_LABEL[q.type]}</div>
+                <div className="truncate text-sm font-bold">{q.text || '—'}</div>
+              </div>
+              {!active && state.phase !== 'final' && (
+                <button
+                  className="btn px-2 py-1 text-xs"
+                  title="Vai a questa slide"
+                  onClick={() => confirm(`Saltare a "${q.text || TYPE_LABEL[q.type]}"?`) && cmd({ cmd: 'goto', index: i })}
+                >
+                  Vai
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+function JoinPanel({ state }: { state: HostState }) {
+  return (
+    <Panel title="Collegamento telefoni">
+      <div className="flex items-center gap-4">
+        <Qr text={state.joinUrl} size={110} />
+        <div>
+          <p className="text-sm text-muted">I giocatori aprono:</p>
+          <p className="font-display text-xl text-accent">{state.joinUrl}</p>
+          {state.settings.wifiSsid && <p className="mt-1 text-sm text-muted">Wi-Fi: <b>{state.settings.wifiSsid}</b></p>}
+        </div>
+      </div>
     </Panel>
   );
 }
@@ -296,66 +376,121 @@ function PlayersPanel({ state, cmd, flash }: { state: HostState; cmd: (c: HostCo
   );
 }
 
-function SettingsPanel({ state, onSaved }: { state: HostState; onSaved: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [s, setS] = useState<Settings>(state.settings);
-  const [ips, setIps] = useState<string[]>([]);
-  useEffect(() => { if (!open) setS(state.settings); }, [state.settings, open]);
-  useEffect(() => {
-    if (open) hostApi<{ lanIps: string[] }>('/api/host/info').then((i) => setIps(i.lanIps)).catch(() => {});
-  }, [open]);
 
+/** Tutte le impostazioni, raggruppate. Valgono subito, anche a partita in corso. */
+function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: () => void }) {
+  const [s, setS] = useState<Settings>(initial);
+  const [ips, setIps] = useState<string[]>([]);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    hostApi<{ lanIps: string[] }>('/api/host/info').then((i) => setIps(i.lanIps)).catch(() => {});
+  }, []);
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
+    setS((x) => ({ ...x, [k]: v }));
+    setDirty(true);
+  };
   const save = async () => {
-    await hostApi('/api/settings', { method: 'PUT', body: JSON.stringify(s) });
+    const saved = await hostApi<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) });
+    setS(saved);
+    setDirty(false);
     onSaved();
   };
-  const field = (label: string, el: React.ReactNode, hint?: string) => (
-    <label className="block">
-      <span className="mb-1 block text-sm text-muted">{label}</span>
-      {el}
-      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+
+  const text = (k: keyof Settings, label: string, hint?: string, type = 'text') => (
+    <Field label={label} hint={hint}>
+      <input className="input" type={type} value={String(s[k])} onChange={(e) => set(k, e.target.value as never)} />
+    </Field>
+  );
+  const num = (k: keyof Settings, label: string, hint?: string, min = 0, max = 1000, suffix = '') => (
+    <Field label={label} hint={hint}>
+      <div className="flex items-center gap-2">
+        <input className="input" type="number" min={min} max={max} value={Number(s[k])} onChange={(e) => set(k, Number(e.target.value) as never)} />
+        {suffix && <span className="text-muted">{suffix}</span>}
+      </div>
+    </Field>
+  );
+  const toggle = (k: keyof Settings, label: string, hint?: string) => (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-soft p-3">
+      <input type="checkbox" className="mt-1 h-5 w-5 accent-[var(--fq-accent)]" checked={Boolean(s[k])} onChange={(e) => set(k, e.target.checked as never)} />
+      <span>
+        <span className="block font-bold">{label}</span>
+        {hint && <span className="block text-sm text-muted">{hint}</span>}
+      </span>
     </label>
   );
 
   return (
-    <Panel
-      title="Collegamento telefoni"
-      right={<button className="btn text-sm" onClick={() => setOpen(!open)}>{open ? 'Chiudi' : '⚙ Impostazioni'}</button>}
-    >
-      <div className="flex items-center gap-4">
-        <Qr text={state.joinUrl} size={110} />
-        <div>
-          <p className="text-sm text-muted">I giocatori aprono:</p>
-          <p className="font-display text-xl text-accent">{state.joinUrl}</p>
-          {state.settings.wifiSsid && <p className="mt-1 text-sm text-muted">Wi-Fi: <b>{state.settings.wifiSsid}</b></p>}
-        </div>
+    <div className="mx-auto w-full max-w-5xl p-5">
+      <div className="sticky top-0 z-10 mb-5 flex items-center gap-3 bg-app py-3">
+        <h2 className="font-display text-2xl">Impostazioni</h2>
+        {dirty && <span className="text-sm text-accent">Modifiche non salvate</span>}
+        <button className="btn ml-auto" onClick={() => { setS({ ...DEFAULT_SETTINGS, wifiSsid: s.wifiSsid, wifiPassword: s.wifiPassword, eventName: s.eventName, joinHost: s.joinHost }); setDirty(true); }}>
+          Ripristina predefiniti
+        </button>
+        <button className="btn btn-accent" disabled={!dirty} onClick={save}>Salva</button>
       </div>
 
-      {open && (
-        <div className="mt-5 grid gap-4 border-t border-soft pt-5">
-          {field('Nome della serata', <input className="input" value={s.eventName} onChange={(e) => setS({ ...s, eventName: e.target.value })} />)}
-          <div className="grid grid-cols-2 gap-3">
-            {field('Wi-Fi (nome rete)', <input className="input" value={s.wifiSsid} onChange={(e) => setS({ ...s, wifiSsid: e.target.value })} />, 'Se compilato, il maxischermo mostra il QR per collegarsi al Wi-Fi')}
-            {field('Wi-Fi (password)', <input className="input" value={s.wifiPassword} onChange={(e) => setS({ ...s, wifiPassword: e.target.value })} />)}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="🎉 Serata">
+          <div className="grid gap-4">
+            {text('eventName', 'Nome della serata', 'Compare sul maxischermo e sui telefoni')}
+            <div className="grid grid-cols-2 gap-3">
+              {text('wifiSsid', 'Wi-Fi: nome rete', 'Se compilato, il maxischermo mostra il QR del Wi-Fi')}
+              {text('wifiPassword', 'Wi-Fi: password')}
+            </div>
+            <Field label="Indirizzo per i telefoni" hint="L'indirizzo del PC nella rete del router a cui sono collegati i telefoni">
+              <select className="input" value={s.joinHost} onChange={(e) => set('joinHost', e.target.value)}>
+                <option value="">Automatico</option>
+                {ips.map((ip) => <option key={ip} value={ip}>{ip}</option>)}
+              </select>
+            </Field>
+            {toggle('allowLateJoin', 'Accetta giocatori a partita iniziata', 'Se spento, dopo l\'inizio del quiz possono rientrare solo i giocatori già in partita')}
           </div>
-          {field(
-            'Indirizzo per i telefoni',
-            <select className="input" value={s.joinHost} onChange={(e) => setS({ ...s, joinHost: e.target.value })}>
-              <option value="">Automatico</option>
-              {ips.map((ip) => <option key={ip} value={ip}>{ip}</option>)}
-            </select>,
-            'Scegli l\'indirizzo della rete del router a cui sono collegati i telefoni',
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            {field('Secondi di presentazione domanda', <input className="input" type="number" min={0} max={15} value={s.introSeconds} onChange={(e) => setS({ ...s, introSeconds: Number(e.target.value) })} />)}
-            <label className="flex items-center gap-2 pt-6">
-              <input type="checkbox" checked={s.showLeaderboardEveryQuestion} onChange={(e) => setS({ ...s, showLeaderboardEveryQuestion: e.target.checked })} />
-              <span>Classifica dopo ogni domanda</span>
-            </label>
+        </Panel>
+
+        <Panel title="⏱ Svolgimento">
+          <div className="grid gap-4">
+            {num('introSeconds', 'Presentazione della domanda', 'Secondi in cui la domanda è visibile prima di aprire le risposte', 0, 30, 's')}
+            {toggle('closeWhenAllAnswered', 'Chiudi le risposte quando hanno risposto tutti', 'Senza aspettare la fine del tempo. La risposta giusta NON viene mostrata finché non premi "Rivela"')}
+            {toggle('autoReveal', 'Rivela la risposta automaticamente', 'Se spento (consigliato) sei tu a premere "Rivela la risposta" in regia')}
+            {toggle('showLeaderboardEveryQuestion', 'Classifica dopo ogni domanda')}
+            {num('leaderboardSize', 'Giocatori mostrati in classifica', undefined, 3, 30)}
+            {toggle('showMyAnswerOnPhone', 'Mostra sul telefono la risposta scelta', 'Dopo l\'invio il giocatore vede cosa ha risposto (non se è giusta)')}
           </div>
-          <button className="btn btn-accent" onClick={save}>Salva impostazioni</button>
-        </div>
-      )}
-    </Panel>
+        </Panel>
+
+        <Panel title="🏅 Punteggio">
+          <div className="grid gap-4">
+            {toggle('speedBonus', 'Bonus velocità', 'Chi risponde prima prende più punti (scelta multipla e vero/falso)')}
+            {s.speedBonus && num('speedBonusMinPct', 'Punti minimi per chi risponde all\'ultimo secondo', 'In percentuale dei punti della domanda', 0, 100, '%')}
+            {toggle('streakBonus', 'Bonus serie', 'Punti extra per risposte giuste consecutive')}
+            {s.streakBonus && (
+              <div className="grid grid-cols-2 gap-3">
+                {num('streakBonusPct', 'Bonus per ogni risposta di fila', undefined, 0, 100, '%')}
+                {num('streakBonusMaxPct', 'Bonus massimo', undefined, 0, 500, '%')}
+              </div>
+            )}
+          </div>
+        </Panel>
+
+        <Panel title="✏️ Valori predefiniti per le nuove domande">
+          <div className="grid grid-cols-2 gap-3">
+            {num('defaultTime', 'Tempo', undefined, 5, 300, 's')}
+            {num('defaultPoints', 'Punti', undefined, 0, 100000)}
+          </div>
+          <p className="mt-3 text-sm text-muted">Il tempo e i punti di ogni singola domanda si cambiano nell'editor. Durante la partita puoi aggiungere o togliere secondi dalla scheda Partita.</p>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm text-muted">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+    </label>
   );
 }

@@ -1,9 +1,15 @@
 // Motore di gioco: tutto lo stato della partita vive in memoria.
 // Il disco viene usato solo per un'istantanea a fine domanda (ripresa dopo crash) e per i risultati finali.
+//
+// Flusso di ogni elemento della scaletta:
+//   intro → question (risposte aperte) → closed (risposte chiuse) → reveal (il presentatore rivela) → [leaderboard]
+// La risposta giusta NON arriva ai telefoni finché la regia non preme "Rivela".
 import crypto from 'node:crypto';
 import type {
-  BuzzEntry, HostState, Phase, PlayerPublic, PlayerState, Question, QuestionPublic, Quiz, RevealInfo,
+  BuzzEntry, HostState, MiniHost, MiniPlayer, Phase, PlayerPublic, PlayerState, Question, QuestionPublic, Quiz,
+  RevealInfo, RpsMove,
 } from '../src/shared/types';
+import { SCORED_TYPES } from '../src/shared/types';
 import type { Store, Profile } from './store';
 
 interface PlayerRt {
@@ -42,6 +48,11 @@ interface Snapshot {
 const MAX_CLIENT_ADVANCE_MS = 1500; // quanto un telefono può "anticipare" il proprio timestamp
 const BUZZ_GRACE_MS = 300; // attesa per ordinare buzz quasi simultanei
 const FASTEST_GRACE_MS = 600;
+const MAX_TAPS_PER_SEC = 20; // oltre è un trucco, non un dito
+const DRAW_ANIM_MS = 6000;
+const SHARES = [1, 0.6, 0.3];
+
+const beats: Record<RpsMove, RpsMove> = { R: 'S', P: 'R', S: 'P' };
 
 export class Game {
   phase: Phase = 'idle';
@@ -55,6 +66,12 @@ export class Game {
   lockedOut = new Set<string>();
   reveal?: RevealInfo;
 
+  // minigiochi
+  taps = new Map<string, number>();
+  reaction = { goAt: 0, go: false, results: new Map<string, { ms: number | null; early: boolean }>() };
+  rps = { round: 0, alive: new Set<string>(), moves: new Map<string, RpsMove>(), house: undefined as RpsMove | undefined, eliminated: 0, done: false };
+  draw = { winnerId: undefined as string | undefined, names: [] as string[] };
+
   openedAt = 0;
   endsAt = 0;
   paused = false;
@@ -64,14 +81,18 @@ export class Game {
   private timer?: NodeJS.Timeout;
   private auxTimer?: NodeJS.Timeout;
 
-  /** chiamata a ogni cambiamento: il server raggruppa gli invii */
-  onChange: () => void = () => {};
+  /** chiamata a ogni cambiamento: il server raggruppa gli invii (urgent = invia subito) */
+  onChange: (urgent?: boolean) => void = () => {};
   /** chiamata quando un giocatore viene rimosso */
   onKick: (playerId: string) => void = () => {};
 
   constructor(private store: Store, private joinUrl: () => string) {
     const snap = store.loadSnapshot<Snapshot>();
     if (snap?.quiz) this.restore(snap);
+  }
+
+  private get settings() {
+    return this.store.settings;
   }
 
   // ---------- gestione partita ----------
@@ -92,6 +113,12 @@ export class Game {
     this.changed();
   }
 
+  canJoin(profileId: string) {
+    if (this.players.has(profileId)) return true;
+    if (this.settings.allowLateJoin) return true;
+    return this.phase === 'idle' || this.phase === 'lobby';
+  }
+
   join(profile: Profile) {
     let p = this.players.get(profile.id);
     if (!p) {
@@ -108,31 +135,29 @@ export class Game {
 
   setOnline(id: string, online: boolean) {
     const p = this.players.get(id);
-    if (p && p.online !== online) {
-      p.online = online;
-      this.changed();
-      // se esce l'ultimo che doveva ancora rispondere, la domanda si chiude
-      const q = this.q;
-      if (!online && this.phase === 'question' && q && q.type !== 'buzzer' && !this.paused) {
-        const onlineCount = [...this.players.values()].filter((x) => x.online).length;
-        const answeredOnline = [...this.answers.keys()].filter((pid) => this.players.get(pid)?.online).length;
-        if (onlineCount > 0 && answeredOnline >= onlineCount && !this.auxTimer) {
-          this.auxTimer = setTimeout(() => this.closeQuestion(), 250);
-        }
-      }
-    }
+    if (!p || p.online === online) return;
+    p.online = online;
+    this.changed();
+    // se esce l'ultimo che doveva ancora rispondere, le risposte si chiudono
+    if (!online) this.checkAllAnswered();
   }
 
   next() {
+    const q = this.q;
     switch (this.phase) {
       case 'lobby':
-        return this.startQuestion(0);
+        return this.startItem(0);
       case 'intro':
+        if (q?.type === 'info') return this.advance();
         return this.openQuestion();
       case 'question':
-        return this.closeQuestion();
+        if (q?.type === 'draw') return this.doReveal();
+        return this.lock();
+      case 'closed':
+        return this.doReveal();
       case 'reveal':
-        if (this.store.settings.showLeaderboardEveryQuestion && this.hasNext()) {
+        if (q?.type === 'rps' && !this.rps.done) return this.nextRpsRound();
+        if (this.settings.showLeaderboardEveryQuestion && q && SCORED_TYPES.includes(q.type) && this.hasNext()) {
           this.phase = 'leaderboard';
           return this.changed();
         }
@@ -144,8 +169,15 @@ export class Game {
     }
   }
 
+  /** salta a un elemento della scaletta */
+  goto(index: number) {
+    if (!this.quiz || index < 0 || index >= this.quiz.questions.length) throw new Error('Elemento non valido.');
+    if (this.phase === 'idle' || this.phase === 'final') throw new Error('Nessuna partita in corso.');
+    this.startItem(index);
+  }
+
   private advance() {
-    if (this.hasNext()) this.startQuestion(this.qIndex + 1);
+    if (this.hasNext()) this.startItem(this.qIndex + 1);
     else this.finish();
   }
 
@@ -157,12 +189,20 @@ export class Game {
     return this.quiz?.questions[this.qIndex];
   }
 
-  private startQuestion(i: number) {
+  private startItem(i: number) {
     this.clearTimers();
     this.qIndex = i;
     this.resetQuestionState();
+    const q = this.q!;
+    if (q.type === 'scores') {
+      this.computeRanks();
+      this.phase = 'leaderboard';
+      return this.changed();
+    }
     this.phase = 'intro';
-    this.timer = setTimeout(() => this.openQuestion(), this.store.settings.introSeconds * 1000);
+    if (q.type !== 'info') {
+      this.timer = setTimeout(() => this.openQuestion(), this.settings.introSeconds * 1000);
+    }
     this.changed();
   }
 
@@ -172,15 +212,40 @@ export class Game {
     this.clearTimers();
     this.phase = 'question';
     this.openedAt = Date.now();
-    this.endsAt = this.openedAt + q.timeLimit * 1000;
     this.paused = false;
+
+    if (q.type === 'draw') {
+      const pool = [...this.players.values()].filter((p) => p.online);
+      const winner = pool[crypto.randomInt(Math.max(1, pool.length))];
+      this.draw = { winnerId: winner?.id, names: pool.map((p) => p.nickname).sort(() => Math.random() - 0.5).slice(0, 40) };
+      this.endsAt = this.openedAt + DRAW_ANIM_MS;
+      this.timer = setTimeout(() => this.doReveal(), DRAW_ANIM_MS);
+      return this.changed();
+    }
+
+    if (q.type === 'reaction') {
+      // il verde arriva in un momento casuale tra 2 e 6 secondi
+      this.reaction.goAt = this.openedAt + 2000 + crypto.randomInt(4000);
+      this.auxTimer = setTimeout(() => {
+        this.reaction.go = true;
+        this.reaction.goAt = Date.now();
+        this.changed(true);
+      }, this.reaction.goAt - this.openedAt);
+      this.endsAt = this.reaction.goAt + q.timeLimit * 1000;
+    } else {
+      this.endsAt = this.openedAt + q.timeLimit * 1000;
+    }
+    if (q.type === 'rps' && this.rps.round === 0) {
+      this.rps.round = 1;
+      this.rps.alive = new Set([...this.players.keys()]);
+    }
     this.armTimer();
     this.changed();
   }
 
   private armTimer() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.closeQuestion(), Math.max(0, this.endsAt - Date.now()));
+    this.timer = setTimeout(() => this.lock(), Math.max(0, this.endsAt - Date.now()));
   }
 
   pause() {
@@ -202,11 +267,13 @@ export class Game {
     this.changed();
   }
 
+  /** aggiunge (o toglie, se negativo) secondi alla domanda in corso */
   addTime(seconds: number) {
-    if (this.phase !== 'question') return;
-    if (this.paused) this.remainingMs += seconds * 1000;
+    if (this.phase !== 'question') throw new Error('Nessuna domanda aperta.');
+    const delta = seconds * 1000;
+    if (this.paused) this.remainingMs = Math.max(1000, this.remainingMs + delta);
     else {
-      this.endsAt += seconds * 1000;
+      this.endsAt = Math.max(Date.now() + 1000, this.endsAt + delta);
       this.armTimer();
     }
     this.changed();
@@ -220,14 +287,28 @@ export class Game {
     return Math.max(0, eff - this.openedAt);
   }
 
-  answer(playerId: string, qIndex: number, value: string, clientTs: number) {
+  private requireOpen(playerId: string, qIndex: number) {
     const q = this.q;
-    if (this.phase !== 'question' || !q || qIndex !== this.qIndex) throw new Error('Domanda chiusa.');
+    if (this.phase !== 'question' || !q || qIndex !== this.qIndex) throw new Error('Risposte chiuse.');
     if (this.paused) throw new Error('Gioco in pausa.');
-    if (q.type === 'buzzer') throw new Error('Usa il pulsante.');
     if (!this.players.has(playerId)) throw new Error('Non sei in partita.');
+    return q;
+  }
+
+  answer(playerId: string, qIndex: number, value: string, clientTs: number) {
+    const q = this.requireOpen(playerId, qIndex);
     if (this.answers.has(playerId)) return; // doppione: ignorato
     value = String(value).slice(0, 40);
+
+    if (q.type === 'rps') {
+      if (!this.rps.alive.has(playerId)) throw new Error('Sei stato eliminato.');
+      if (!['R', 'P', 'S'].includes(value)) throw new Error('Mossa non valida.');
+      this.rps.moves.set(playerId, value as RpsMove);
+      this.answers.set(playerId, { value, ms: this.responseMs(clientTs), correct: null, points: 0 });
+      this.changed();
+      return this.checkAllAnswered();
+    }
+    if (!['choice', 'truefalse', 'fastest', 'closest'].includes(q.type)) throw new Error('Risposta non prevista.');
     if (q.type === 'closest') {
       if (!Number.isFinite(Number(value.replace(',', '.')))) throw new Error('Inserisci un numero.');
     } else {
@@ -237,16 +318,39 @@ export class Game {
     this.answers.set(playerId, { value, ms: this.responseMs(clientTs), correct: null, points: 0 });
 
     if (q.type === 'fastest' && Number(value) === q.correct && !this.auxTimer) {
-      this.auxTimer = setTimeout(() => this.closeQuestion(), FASTEST_GRACE_MS);
-    }
-    // tutti i giocatori collegati hanno risposto: si chiude subito
-    const online = [...this.players.values()].filter((p) => p.online).length;
-    const answeredOnline = [...this.answers.keys()].filter((pid) => this.players.get(pid)?.online).length;
-    if (answeredOnline >= online && online > 0) {
-      clearTimeout(this.auxTimer);
-      this.auxTimer = setTimeout(() => this.closeQuestion(), 250);
+      this.auxTimer = setTimeout(() => this.lock(), FASTEST_GRACE_MS);
     }
     this.changed();
+    this.checkAllAnswered();
+  }
+
+  /** gara di tap: il telefono manda il totale dei tocchi ogni ~250 ms */
+  tap(playerId: string, qIndex: number, count: number) {
+    const q = this.requireOpen(playerId, qIndex);
+    if (q.type !== 'tap') throw new Error('Non è una gara di tap.');
+    const maxPlausible = Math.ceil(((Date.now() - this.openedAt) / 1000 + 1) * MAX_TAPS_PER_SEC);
+    const c = Math.max(0, Math.min(Math.floor(Number(count) || 0), maxPlausible));
+    if (c > (this.taps.get(playerId) ?? 0)) {
+      this.taps.set(playerId, c);
+      this.changed();
+    }
+  }
+
+  /** riflessi: reactionMs = tempo misurato dal telefono tra il verde e il tocco (null = troppo presto) */
+  react(playerId: string, qIndex: number, reactionMs: number | null) {
+    const q = this.requireOpen(playerId, qIndex);
+    if (q.type !== 'reaction') throw new Error('Non è il gioco dei riflessi.');
+    if (this.reaction.results.has(playerId)) return;
+    if (!this.reaction.go || reactionMs == null) {
+      this.reaction.results.set(playerId, { ms: null, early: true });
+    } else {
+      // non può dichiarare più di quanto è passato davvero dal verde
+      const real = Date.now() - this.reaction.goAt;
+      const ms = Math.max(0, Math.min(Math.round(Number(reactionMs) || real), real));
+      this.reaction.results.set(playerId, { ms, early: false });
+    }
+    this.changed();
+    this.checkAllAnswered();
   }
 
   buzz(playerId: string, qIndex: number, clientTs: number) {
@@ -290,7 +394,9 @@ export class Game {
         p.correctCount++;
       }
       this.answers.set(cur.id, { value: 'buzz', ms: cur.ms, correct: true, points: q.points });
-      this.closeQuestion();
+      // il presentatore ha già giudicato: si rivela subito
+      this.phase = 'closed';
+      this.doReveal();
       return;
     }
     cur.status = 'wrong';
@@ -308,76 +414,173 @@ export class Game {
     }
   }
 
-  closeQuestion() {
+  private checkAllAnswered() {
     const q = this.q;
-    if (this.phase !== 'question' || !q) return;
+    if (this.phase !== 'question' || !q || this.paused || !this.settings.closeWhenAllAnswered) return;
+    if (q.type === 'buzzer' || q.type === 'tap' || q.type === 'draw') return;
+    let eligible = [...this.players.values()].filter((p) => p.online);
+    if (q.type === 'rps') eligible = eligible.filter((p) => this.rps.alive.has(p.id));
+    if (!eligible.length) return;
+    const done = q.type === 'reaction' ? this.reaction.results : this.answers;
+    if (eligible.every((p) => done.has(p.id))) {
+      clearTimeout(this.auxTimer);
+      this.auxTimer = setTimeout(() => this.lock(), 300);
+    }
+  }
+
+  /** chiude le risposte senza rivelare la soluzione */
+  lock() {
+    if (this.phase !== 'question') return;
+    this.clearTimers();
+    this.paused = false;
+    this.judging = false;
+    this.phase = 'closed';
+    this.changed();
+    if (this.settings.autoReveal) this.timer = setTimeout(() => this.doReveal(), 1200);
+  }
+
+  /** rivela la risposta e assegna i punti */
+  doReveal() {
+    const q = this.q;
+    if (!q || (this.phase !== 'closed' && this.phase !== 'question')) return;
     this.clearTimers();
     this.paused = false;
     this.judging = false;
     const opts = this.optionsOf(q);
-    const distribution = new Array(opts.length).fill(0);
+    const distribution: number[] = new Array(opts.length).fill(0);
     const winners: RevealInfo['winners'] = [];
     const limitMs = q.timeLimit * 1000;
+    const s = this.settings;
+    const award = (id: string, points: number, value?: string) => {
+      const p = this.players.get(id);
+      if (!p) return;
+      p.score += points;
+      winners.push({ id, nickname: p.nickname, value, points });
+    };
 
-    if (q.type === 'choice' || q.type === 'truefalse') {
-      for (const [id, a] of this.answers) {
-        const p = this.players.get(id);
-        if (!p) continue;
-        const idx = Number(a.value);
-        distribution[idx]++;
-        a.correct = idx === q.correct;
-        if (a.correct) {
-          const speed = 1 - 0.5 * Math.min(1, a.ms / limitMs);
-          const streakMult = 1 + 0.1 * Math.min(p.streak, 5);
+    switch (q.type) {
+      case 'choice':
+      case 'truefalse': {
+        for (const [id, a] of this.answers) {
+          const p = this.players.get(id);
+          if (!p) continue;
+          const idx = Number(a.value);
+          distribution[idx]++;
+          a.correct = idx === q.correct;
+          if (!a.correct) continue;
+          const minPct = Math.max(0, Math.min(100, s.speedBonusMinPct)) / 100;
+          const speed = s.speedBonus ? 1 - (1 - minPct) * Math.min(1, a.ms / limitMs) : 1;
+          const streakMult = s.streakBonus ? 1 + Math.min((p.streak * s.streakBonusPct) / 100, s.streakBonusMaxPct / 100) : 1;
           a.points = Math.round(q.points * speed * streakMult);
           p.score += a.points;
           p.correctCount++;
           p.streak++;
         }
+        for (const p of this.players.values()) if (!this.answers.get(p.id)?.correct) p.streak = 0;
+        break;
       }
-      for (const p of this.players.values()) if (!this.answers.get(p.id)?.correct) p.streak = 0;
-    } else if (q.type === 'fastest') {
-      const sorted = [...this.answers.entries()].sort((a, b) => a[1].ms - b[1].ms);
-      for (const [, a] of sorted) {
-        distribution[Number(a.value)]++;
-        a.correct = Number(a.value) === q.correct;
-      }
-      const first = sorted.find(([, a]) => a.correct);
-      if (first) {
-        const p = this.players.get(first[0]);
-        first[1].points = q.points;
-        if (p) {
-          p.score += q.points;
-          p.correctCount++;
-          winners.push({ id: p.id, nickname: p.nickname, value: (first[1].ms / 1000).toFixed(2) + ' s', points: q.points });
+      case 'fastest': {
+        const sorted = [...this.answers.entries()].sort((a, b) => a[1].ms - b[1].ms);
+        for (const [, a] of sorted) {
+          distribution[Number(a.value)]++;
+          a.correct = Number(a.value) === q.correct;
         }
+        const first = sorted.find(([, a]) => a.correct);
+        if (first) {
+          first[1].points = q.points;
+          this.players.get(first[0])!.correctCount++;
+          award(first[0], q.points, (first[1].ms / 1000).toFixed(2) + ' s');
+        }
+        break;
       }
-    } else if (q.type === 'closest') {
-      const target = q.numericAnswer ?? 0;
-      const ranked = [...this.answers.entries()]
-        .map(([id, a]) => ({ id, a, dist: Math.abs(Number(a.value.replace(',', '.')) - target) }))
-        .sort((x, y) => x.dist - y.dist || x.a.ms - y.a.ms);
-      const shares = [1, 0.6, 0.3];
-      ranked.forEach((r, i) => {
-        r.a.correct = i < shares.length;
-        if (i < shares.length) {
-          const p = this.players.get(r.id);
-          r.a.points = Math.round(q.points * shares[i]);
-          if (p) {
-            p.score += r.a.points;
-            if (i === 0) p.correctCount++;
-            winners.push({ id: p.id, nickname: p.nickname, value: r.a.value, points: r.a.points });
+      case 'closest': {
+        const target = q.numericAnswer ?? 0;
+        const ranked = [...this.answers.entries()]
+          .map(([id, a]) => ({ id, a, dist: Math.abs(Number(a.value.replace(',', '.')) - target) }))
+          .sort((x, y) => x.dist - y.dist || x.a.ms - y.a.ms);
+        ranked.forEach((r, i) => {
+          r.a.correct = i < SHARES.length;
+          if (i < SHARES.length) {
+            r.a.points = Math.round(q.points * SHARES[i]);
+            if (i === 0) this.players.get(r.id)!.correctCount++;
+            award(r.id, r.a.points, r.a.value);
+          }
+        });
+        break;
+      }
+      case 'buzzer': {
+        const w = this.buzzQueue.find((b) => b.status === 'correct');
+        const p = w && this.players.get(w.id);
+        if (p) winners.push({ id: p.id, nickname: p.nickname, points: q.points }); // punti già assegnati dal giudizio
+        break;
+      }
+      case 'tap': {
+        const ranked = [...this.taps.entries()].filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+        ranked.slice(0, SHARES.length).forEach(([id, c], i) => {
+          const pts = Math.round(q.points * SHARES[i]);
+          this.answers.set(id, { value: String(c), ms: 0, correct: true, points: pts });
+          award(id, pts, `${c} tap`);
+        });
+        for (const [id, c] of ranked.slice(SHARES.length)) this.answers.set(id, { value: String(c), ms: 0, correct: false, points: 0 });
+        break;
+      }
+      case 'reaction': {
+        const ranked = [...this.reaction.results.entries()]
+          .filter(([, r]) => !r.early && r.ms != null)
+          .sort((a, b) => a[1].ms! - b[1].ms!);
+        ranked.slice(0, SHARES.length).forEach(([id, r], i) => {
+          const pts = Math.round(q.points * SHARES[i]);
+          this.answers.set(id, { value: `${r.ms} ms`, ms: r.ms!, correct: true, points: pts });
+          award(id, pts, `${r.ms} ms`);
+        });
+        for (const [id, r] of this.reaction.results) {
+          if (!this.answers.has(id)) this.answers.set(id, { value: r.early ? 'troppo presto' : `${r.ms} ms`, ms: r.ms ?? 0, correct: false, points: 0 });
+        }
+        break;
+      }
+      case 'rps': {
+        const house = (['R', 'P', 'S'] as RpsMove[])[crypto.randomInt(3)];
+        this.rps.house = house;
+        const counts: [number, number, number] = [0, 0, 0];
+        const losers: string[] = [];
+        for (const id of this.rps.alive) {
+          const m = this.rps.moves.get(id);
+          if (m) counts[['R', 'P', 'S'].indexOf(m)]++;
+          if (!m || beats[house] === m) losers.push(id); // nessuna mossa o battuto dal banco
+        }
+        // se perderebbero tutti, nessuno viene eliminato
+        const eliminated = losers.length < this.rps.alive.size ? losers : [];
+        for (const id of eliminated) this.rps.alive.delete(id);
+        for (const [id, a] of this.answers) a.correct = this.rps.alive.has(id);
+        this.rps.eliminated = eliminated.length;
+        distribution.splice(0, distribution.length, ...counts);
+        const rounds = q.rounds ?? 3;
+        this.rps.done = this.rps.round >= rounds || this.rps.alive.size <= 1;
+        if (this.rps.done) {
+          for (const id of this.rps.alive) {
+            const a = this.answers.get(id) ?? { value: '', ms: 0, correct: true, points: 0 };
+            a.points = q.points;
+            a.correct = true;
+            this.answers.set(id, a);
+            const p = this.players.get(id);
+            if (p) p.correctCount++;
+            award(id, q.points, 'sopravvissuto');
           }
         }
-      });
-    } else if (q.type === 'buzzer') {
-      const w = this.buzzQueue.find((b) => b.status === 'correct');
-      const p = w && this.players.get(w.id);
-      if (p) winners.push({ id: p.id, nickname: p.nickname, points: q.points });
+        break;
+      }
+      case 'draw': {
+        const id = this.draw.winnerId;
+        if (id && this.players.has(id)) {
+          this.answers.set(id, { value: 'estratto', ms: 0, correct: true, points: q.points });
+          award(id, q.points);
+        }
+        break;
+      }
     }
 
     this.reveal = {
-      correct: q.type === 'closest' || q.type === 'buzzer' ? undefined : q.correct,
+      correct: ['choice', 'truefalse', 'fastest'].includes(q.type) ? q.correct : undefined,
       numericAnswer: q.numericAnswer,
       answerText: q.answerText,
       distribution,
@@ -387,6 +590,18 @@ export class Game {
     this.computeRanks();
     this.snapshot();
     this.changed();
+  }
+
+  private nextRpsRound() {
+    this.clearTimers();
+    this.rps.round++;
+    this.rps.moves.clear();
+    this.rps.house = undefined;
+    this.rps.eliminated = 0;
+    this.answers.clear();
+    this.reveal = undefined;
+    this.phase = 'intro';
+    this.openQuestion();
   }
 
   adjustScore(playerId: string, delta: number) {
@@ -400,6 +615,8 @@ export class Game {
   kick(playerId: string) {
     this.players.delete(playerId);
     this.answers.delete(playerId);
+    this.taps.delete(playerId);
+    this.rps.alive.delete(playerId);
     this.buzzQueue = this.buzzQueue.filter((b) => b.id !== playerId);
     this.computeRanks();
     this.onKick(playerId);
@@ -439,7 +656,9 @@ export class Game {
   // ---------- supporto ----------
 
   private optionsOf(q: Question) {
-    return q.type === 'truefalse' ? ['Vero', 'Falso'] : q.options;
+    if (q.type === 'truefalse') return ['Vero', 'Falso'];
+    if (q.type === 'choice' || q.type === 'fastest') return q.options;
+    return [];
   }
 
   private resetQuestionState() {
@@ -449,6 +668,10 @@ export class Game {
     this.reveal = undefined;
     this.paused = false;
     this.judging = false;
+    this.taps.clear();
+    this.reaction = { goAt: 0, go: false, results: new Map() };
+    this.rps = { round: 0, alive: new Set(), moves: new Map(), house: undefined, eliminated: 0, done: false };
+    this.draw = { winnerId: undefined, names: [] };
   }
 
   private clearTimers() {
@@ -472,8 +695,8 @@ export class Game {
     });
   }
 
-  private changed() {
-    this.onChange();
+  private changed(urgent = false) {
+    this.onChange(urgent);
   }
 
   private snapshot() {
@@ -491,7 +714,7 @@ export class Game {
     this.qIndex = s.qIndex;
     this.startedAt = s.startedAt;
     for (const p of s.players) this.players.set(p.id, { ...p, online: false });
-    // si riparte dalla classifica dell'ultima domanda completata
+    // si riparte dalla classifica dell'ultimo elemento completato
     this.phase = s.qIndex >= 0 ? 'leaderboard' : 'lobby';
   }
 
@@ -505,25 +728,66 @@ export class Game {
     const q = this.q;
     if (!q || !this.quiz || this.phase === 'lobby' || this.phase === 'final') return undefined;
     return {
-      index: this.qIndex, total: this.quiz.questions.length, type: q.type, text: q.text, image: q.image,
-      options: this.optionsOf(q), timeLimit: q.timeLimit, points: q.points,
+      index: this.qIndex, total: this.quiz.questions.length, type: q.type, text: q.text, subtitle: q.subtitle, image: q.image,
+      options: this.optionsOf(q), timeLimit: q.timeLimit, points: q.points, rounds: q.rounds,
     };
+  }
+
+  private miniHost(): MiniHost | undefined {
+    const q = this.q;
+    if (!q) return undefined;
+    switch (q.type) {
+      case 'tap': {
+        const lanes = [...this.taps.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([id, count]) => {
+            const p = this.players.get(id);
+            return { id, nickname: p?.nickname ?? '?', color: p?.color ?? '#888', count };
+          });
+        return { tap: { lanes } };
+      }
+      case 'reaction':
+        return { reaction: { go: this.reaction.go, responded: this.reaction.results.size } };
+      case 'rps': {
+        const counts: [number, number, number] = [0, 0, 0];
+        if (this.phase === 'reveal') for (const m of this.rps.moves.values()) counts[['R', 'P', 'S'].indexOf(m)]++;
+        return {
+          rps: {
+            round: this.rps.round, rounds: q.rounds ?? 3, alive: this.rps.alive.size, house: this.rps.house,
+            counts, eliminated: this.rps.eliminated, done: this.rps.done,
+          },
+        };
+      }
+      case 'draw': {
+        const w = this.phase === 'reveal' && this.draw.winnerId ? this.players.get(this.draw.winnerId) : undefined;
+        return { draw: { names: this.draw.names, winner: w ? { id: w.id, nickname: w.nickname, color: w.color } : undefined } };
+      }
+      default:
+        return undefined;
+    }
   }
 
   hostState(full: boolean): HostState {
     const all = [...this.players.values()];
     const board = all.sort((a, b) => a.rank - b.rank).map((p) => this.pub(p));
+    const q = this.q;
+    let answeredCount = this.answers.size;
+    if (q?.type === 'reaction') answeredCount = this.reaction.results.size;
+    if (q?.type === 'tap') answeredCount = this.taps.size;
+    if (q?.type === 'buzzer') answeredCount = this.buzzQueue.length;
+    const showSize = this.phase === 'lobby' ? 80 : Math.max(3, Math.min(30, this.settings.leaderboardSize));
     return {
       phase: this.phase,
       quizId: this.quiz?.id,
       quizTitle: this.quiz?.title,
-      settings: this.store.settings,
+      settings: this.settings,
       joinUrl: this.joinUrl(),
       question: this.questionPublic(),
       endsAt: this.phase === 'question' ? this.endsAt : undefined,
       paused: this.paused,
       remainingMs: this.paused ? this.remainingMs : undefined,
-      answeredCount: this.answers.size,
+      answeredCount,
       playerCount: all.length,
       onlineCount: all.filter((p) => p.online).length,
       reveal: this.reveal,
@@ -531,10 +795,32 @@ export class Game {
         const p = this.players.get(b.id);
         return { id: b.id, nickname: p?.nickname ?? '?', color: p?.color ?? '#888', ms: b.ms, status: b.status };
       }),
-      // in sala d'attesa il maxischermo mostra più nomi
-      leaderboard: full ? board : board.slice(0, this.phase === 'lobby' ? 80 : 10),
+      mini: this.phase === 'lobby' ? undefined : this.miniHost(),
+      leaderboard: full ? board : board.slice(0, showSize),
       hasNext: this.hasNext(),
     };
+  }
+
+  private miniPlayer(id: string): MiniPlayer | undefined {
+    const q = this.q;
+    if (!q) return undefined;
+    switch (q.type) {
+      case 'tap':
+        return { tapCount: this.taps.get(id) ?? 0 };
+      case 'reaction':
+        return { reactionGo: this.reaction.go, reaction: this.reaction.results.get(id) };
+      case 'rps':
+        return {
+          rpsAlive: this.rps.alive.size === 0 || this.rps.alive.has(id),
+          rpsRound: this.rps.round,
+          myMove: this.rps.moves.get(id),
+          house: this.phase === 'reveal' ? this.rps.house : undefined,
+        };
+      case 'draw':
+        return { drawWinner: this.phase === 'reveal' ? this.draw.winnerId === id : undefined };
+      default:
+        return undefined;
+    }
   }
 
   playerState(id: string): PlayerState | null {
@@ -542,28 +828,34 @@ export class Game {
     if (!p) return null;
     const a = this.answers.get(id);
     const q = this.q;
+    // il risultato arriva al telefono SOLO dopo la rivelazione
     const showResult = this.phase === 'reveal' || this.phase === 'leaderboard';
     const buzzIdx = this.buzzQueue.findIndex((b) => b.id === id);
     let answerLabel: string | undefined;
-    if (a && q) {
+    if (a && q && this.settings.showMyAnswerOnPhone) {
       if (q.type === 'closest') answerLabel = a.value;
-      else if (q.type !== 'buzzer') answerLabel = this.optionsOf(q)[Number(a.value)];
+      else if (['choice', 'truefalse', 'fastest'].includes(q.type)) answerLabel = this.optionsOf(q)[Number(a.value)];
     }
+    let answered = !!a || buzzIdx >= 0;
+    if (q?.type === 'reaction') answered = this.reaction.results.has(id);
     return {
       phase: this.phase,
-      settings: this.store.settings,
+      settings: this.settings,
       me: this.pub(p),
       playerCount: this.players.size,
       question: this.questionPublic(),
       endsAt: this.phase === 'question' ? this.endsAt : undefined,
       paused: this.paused,
       remainingMs: this.paused ? this.remainingMs : undefined,
-      answered: !!a || buzzIdx >= 0,
+      answered,
       myAnswer: answerLabel,
       lockedOut: this.lockedOut.has(id),
       buzzPosition: buzzIdx >= 0 ? buzzIdx + 1 : undefined,
-      result: showResult ? { correct: a ? a.correct : null, points: a?.points ?? 0, answer: answerLabel } : undefined,
+      result: showResult && q && SCORED_TYPES.includes(q.type)
+        ? { correct: a ? a.correct : null, points: a?.points ?? 0, answer: answerLabel }
+        : undefined,
       reveal: showResult ? this.reveal : undefined,
+      mini: this.miniPlayer(id),
     };
   }
 }
