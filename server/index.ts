@@ -13,7 +13,7 @@ import { Game } from './game';
 import { demoQuiz } from './demo';
 import { Tunnel } from './tunnel';
 import type { ClientMessage, Quiz, ServerMessage, Settings } from '../src/shared/types';
-import { DEFAULT_SETTINGS } from '../src/shared/types';
+import { DEFAULT_SETTINGS, validNickname } from '../src/shared/types';
 
 export interface ServerOptions {
   port: number;
@@ -277,9 +277,63 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     return s;
   }));
 
+  // ---- gestione utenti (regia) ----
   app.get('/api/host/profiles', requireHost, (_req, res) => {
-    res.json(store.profiles.map((p) => ({ id: p.id, nickname: p.nickname, createdAt: p.createdAt })));
+    const online = new Set([...conns].filter((c) => c.role === 'player').map((c) => (c as { profileId: string }).profileId));
+    res.json(store.profiles.map((p) => {
+      const games = store.results.flatMap((r) => r.players.filter((x) => x.profileId === p.id).map((x) => ({ rank: x.rank, score: x.score })));
+      return {
+        id: p.id, nickname: p.nickname, color: p.color, createdAt: p.createdAt, lastSeen: p.lastSeen, blocked: !!p.blocked,
+        online: online.has(p.id), games: games.length, wins: games.filter((g) => g.rank === 1).length,
+        best: games.reduce((m, g) => Math.max(m, g.score), 0),
+      };
+    }));
   });
+
+  const kickProfile = (id: string, reason: 'logged_out' | 'removed') => {
+    for (const c of conns) {
+      if (c.role === 'player' && c.profileId === id) {
+        send(c.ws, { t: 'kicked', reason });
+        c.ws.close();
+      }
+    }
+  };
+
+  app.patch('/api/host/profiles/:id', requireHost, wrap((req) => {
+    const p = store.profiles.find((x) => x.id === req.params.id);
+    if (!p) throw new AuthError('Profilo non trovato.');
+    const { nickname, blocked } = req.body ?? {};
+    if (typeof nickname === 'string' && nickname.trim() !== p.nickname) {
+      const n = nickname.trim().replace(/s+/g, ' ');
+      if (!validNickname(n)) throw new AuthError('Nickname non valido (2-20 caratteri).');
+      if (store.profiles.some((x) => x.id !== p.id && x.nicknameKey === n.toLowerCase())) throw new AuthError('Nickname già in uso.');
+      p.nickname = n;
+      p.nicknameKey = n.toLowerCase();
+      game.renamePlayer(p.id, n);
+    }
+    if (typeof blocked === 'boolean') {
+      p.blocked = blocked;
+      if (blocked) {
+        store.sessions = store.sessions.filter((s) => s.profileId !== p.id);
+        store.save('sessions');
+        kickProfile(p.id, 'removed');
+        if (game.players.has(p.id)) game.kick(p.id);
+      }
+    }
+    store.save('profiles');
+    return { ok: true };
+  }));
+
+  app.delete('/api/host/profiles/:id', requireHost, wrap((req) => {
+    const id = String(req.params.id);
+    if (!store.profiles.some((x) => x.id === id)) throw new AuthError('Profilo non trovato.');
+    kickProfile(id, 'removed');
+    if (game.players.has(id)) game.kick(id);
+    store.profiles.splice(store.profiles.findIndex((x) => x.id === id), 1);
+    store.sessions = store.sessions.filter((s) => s.profileId !== id);
+    store.save('profiles');
+    store.save('sessions');
+  }));
 
   app.post('/api/host/reset-pin', requireHost, wrap(async (req) => {
     const { profileId, pin } = req.body ?? {};
@@ -341,6 +395,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       if (!game.canJoin(profile.id)) return ws.close(4004, 'partita già iniziata');
       conn = { ws, role: 'player', profileId: profile.id };
+      if (profile.blocked) return ws.close(4001, 'profilo bloccato');
+      profile.lastSeen = Date.now();
+      store.save('profiles');
       game.join(profile);
       const st = game.playerState(profile.id);
       if (st) send(ws, { t: 'player_state', state: st });

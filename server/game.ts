@@ -75,6 +75,11 @@ export class Game {
   draw = { winnerId: undefined as string | undefined, names: [] as string[], winnerIds: [] as string[], labels: [] as string[] };
   /** elementi già estratti in questa partita (Randomizer: "escludi estratti in precedenza") */
   private drawn = new Set<string>();
+  renamePlayer(id: string, nickname: string) {
+    const p = this.players.get(id);
+    if (p) { p.nickname = nickname; this.changed(); }
+  }
+
   /** squadra scelta dal giocatore */
   setTeam(playerId: string, team: number) {
     const s = this.settings;

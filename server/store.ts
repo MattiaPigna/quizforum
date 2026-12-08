@@ -14,6 +14,9 @@ export interface Profile {
   color: string;
   createdAt: number;
   synced: boolean; // caricato su Supabase (fase successiva)
+  lastSeen?: number;
+  /** bloccato dalla regia: non può entrare */
+  blocked?: boolean;
 }
 
 export interface Session {

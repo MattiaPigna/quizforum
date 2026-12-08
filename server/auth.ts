@@ -81,6 +81,7 @@ export class Auth {
       this.registerFail(key);
       throw new AuthError('Nickname o PIN errati.');
     }
+    if (profile.blocked) throw new AuthError('Questo profilo è stato bloccato. Rivolgiti al presentatore.');
     this.fails.delete(key);
     return profile;
   }

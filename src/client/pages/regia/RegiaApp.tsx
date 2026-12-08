@@ -21,7 +21,7 @@ export function RegiaApp() {
   const key = getHostKey();
   const [state, setState] = useState<HostState | null>(null);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
-  const [tab, setTab] = useState<'game' | 'settings'>('game');
+  const [tab, setTab] = useState<'game' | 'users' | 'settings'>('game');
   const [toast, setToast] = useState('');
   const onMessage = useCallback((m: ServerMessage) => {
     if (m.t === 'host_state') setState(m.state);
@@ -83,7 +83,7 @@ export function RegiaApp() {
         <span className={`h-2.5 w-2.5 rounded-full ${status === 'open' ? 'bg-correct' : 'bg-wrong animate-pulse'}`} />
         <h1 className="font-display text-xl text-accent">ForumQuiz · Regia</h1>
         <nav className="ml-4 flex rounded-xl bg-surface p-1">
-          {([['game', '🎮 Partita'], ['settings', '⚙ Impostazioni']] as const).map(([k, l]) => (
+          {([['game', '🎮 Partita'], ['users', '👤 Utenti'], ['settings', '⚙ Impostazioni']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-4 py-1.5 font-bold ${tab === k ? 'bg-accent' : 'text-muted'}`}>{l}</button>
           ))}
         </nav>
@@ -112,6 +112,8 @@ export function RegiaApp() {
           <RunningOrder state={state} quiz={quiz} cmd={cmd} />
           <PlayersPanel state={state} cmd={cmd} flash={flash} />
         </div>
+      ) : tab === 'users' ? (
+        <UsersPage flash={flash} />
       ) : (
         <SettingsPage initial={state.settings} onSaved={() => flash('Impostazioni salvate: valgono da subito')} />
       )}
@@ -642,5 +644,135 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children}
       {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
+  );
+}
+
+// ---------------- gestione utenti ----------------
+
+interface ProfileRow {
+  id: string; nickname: string; color: string; createdAt: number; lastSeen?: number; blocked: boolean;
+  online: boolean; games: number; wins: number; best: number;
+}
+
+function UsersPage({ flash }: { flash: (m: string) => void }) {
+  const [rows, setRows] = useState<ProfileRow[] | null>(null);
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<'name' | 'recent' | 'games'>('recent');
+  const [dlg, setDlg] = useState<{ p: ProfileRow; kind: 'pin' | 'rename' } | null>(null);
+  const [val, setVal] = useState('');
+  const [err, setErr] = useState('');
+
+  const load = useCallback(() => hostApi<ProfileRow[]>('/api/host/profiles').then(setRows).catch((e) => flash(e.message)), [flash]);
+  useEffect(() => { load(); const id = window.setInterval(load, 10_000); return () => clearInterval(id); }, [load]);
+
+  const list = useMemo(() => {
+    const l = (rows ?? []).filter((p) => p.nickname.toLowerCase().includes(q.toLowerCase()));
+    if (sort === 'name') l.sort((a, b) => a.nickname.localeCompare(b.nickname));
+    if (sort === 'recent') l.sort((a, b) => (b.lastSeen ?? b.createdAt) - (a.lastSeen ?? a.createdAt));
+    if (sort === 'games') l.sort((a, b) => b.games - a.games);
+    return l;
+  }, [rows, q, sort]);
+
+  const fmt = (t?: number) => (t ? new Date(t).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); flash(ok); load(); } catch (e) { flash(e instanceof Error ? e.message : 'Errore'); }
+  };
+
+  const confirmDlg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dlg) return;
+    setErr('');
+    try {
+      if (dlg.kind === 'pin') await hostApi('/api/host/reset-pin', { method: 'POST', body: JSON.stringify({ profileId: dlg.p.id, pin: val }) });
+      else await hostApi(`/api/host/profiles/${dlg.p.id}`, { method: 'PATCH', body: JSON.stringify({ nickname: val }) });
+      flash(dlg.kind === 'pin' ? `Nuovo PIN impostato per ${dlg.p.nickname}: comunicaglielo` : 'Nickname cambiato');
+      setDlg(null);
+      load();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Errore');
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-6xl p-5">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h2 className="font-display text-2xl">Utenti registrati</h2>
+        <span className="text-muted">{rows?.length ?? 0} profili · {rows?.filter((r) => r.online).length ?? 0} collegati ora</span>
+        <input className="input ml-auto max-w-xs" placeholder="Cerca nickname…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="input w-auto" value={sort} onChange={(e) => setSort(e.target.value as never)}>
+          <option value="recent">Ultimo accesso</option>
+          <option value="name">Nome</option>
+          <option value="games">Partite giocate</option>
+        </select>
+      </div>
+
+      <div className="mb-4 rounded-xl border border-soft bg-surface p-3 text-sm text-muted">
+        <b className="text-[var(--fq-text)]">PIN dimenticato?</b> Cerca il giocatore, verifica che sia davvero lui (ad esempio chiedigli nome e quando si è registrato), premi <b>🔑 PIN</b> e imposta un PIN nuovo da comunicargli.
+        I telefoni con il vecchio accesso vengono scollegati. Il giocatore conserva punteggi e storico.
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-soft bg-surface">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs uppercase text-muted">
+            <tr className="border-b border-soft">
+              <th className="p-3">Giocatore</th><th className="p-3">Registrato</th><th className="p-3">Ultimo accesso</th>
+              <th className="p-3 text-right">Partite</th><th className="p-3 text-right">Vittorie</th><th className="p-3 text-right">Record</th><th className="p-3" />
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((p) => (
+              <tr key={p.id} className="border-b border-soft last:border-0" style={{ opacity: p.blocked ? 0.5 : 1 }}>
+                <td className="p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="relative"><Avatar name={p.nickname} color={p.color} size={30} />{p.online && <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--fq-surface)] bg-correct" />}</span>
+                    <b>{p.nickname}</b>
+                    {p.blocked && <span className="rounded bg-wrong px-1.5 text-xs text-white">bloccato</span>}
+                  </div>
+                </td>
+                <td className="p-3 text-muted">{fmt(p.createdAt)}</td>
+                <td className="p-3 text-muted">{p.online ? <span className="text-correct">collegato ora</span> : fmt(p.lastSeen)}</td>
+                <td className="p-3 text-right tabular-nums">{p.games}</td>
+                <td className="p-3 text-right tabular-nums">{p.wins}</td>
+                <td className="p-3 text-right tabular-nums">{p.best}</td>
+                <td className="p-3">
+                  <div className="flex justify-end gap-1">
+                    <button className="btn px-2 py-1 text-xs" onClick={() => { setDlg({ p, kind: 'pin' }); setVal(''); setErr(''); }}>🔑 PIN</button>
+                    <button className="btn px-2 py-1 text-xs" onClick={() => { setDlg({ p, kind: 'rename' }); setVal(p.nickname); setErr(''); }}>✏️ Nome</button>
+                    <button className="btn px-2 py-1 text-xs" onClick={() => act(() => hostApi(`/api/host/profiles/${p.id}`, { method: 'PATCH', body: JSON.stringify({ blocked: !p.blocked }) }), p.blocked ? 'Profilo sbloccato' : 'Profilo bloccato')}>
+                      {p.blocked ? '✅ Sblocca' : '⛔ Blocca'}
+                    </button>
+                    <button className="btn px-2 py-1 text-xs" onClick={() => confirm(`Eliminare definitivamente il profilo "${p.nickname}"? I risultati delle partite passate restano.`) && act(() => hostApi(`/api/host/profiles/${p.id}`, { method: 'DELETE' }), 'Profilo eliminato')}>🗑</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {rows && !list.length && <tr><td colSpan={7} className="p-6 text-center text-muted">Nessun utente trovato</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {dlg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setDlg(null)}>
+          <form className="anim-pop w-full max-w-sm rounded-2xl bg-surface p-6" onClick={(e) => e.stopPropagation()} onSubmit={confirmDlg}>
+            <h3 className="mb-2 font-display text-lg">{dlg.kind === 'pin' ? `Nuovo PIN per ${dlg.p.nickname}` : `Cambia nickname di ${dlg.p.nickname}`}</h3>
+            <p className="mb-4 text-sm text-muted">{dlg.kind === 'pin' ? '6 cifre, non in sequenza e non tutte uguali. Comunicalo al giocatore: potrà entrare subito.' : 'Il nuovo nickname deve essere libero.'}</p>
+            <input
+              className={`input mb-3 ${dlg.kind === 'pin' ? 'text-center font-display text-2xl tracking-[0.4em]' : ''}`}
+              autoFocus
+              inputMode={dlg.kind === 'pin' ? 'numeric' : 'text'}
+              maxLength={dlg.kind === 'pin' ? 6 : 20}
+              value={val}
+              onChange={(e) => setVal(dlg.kind === 'pin' ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)}
+            />
+            {err && <p className="mb-3 text-sm text-wrong">{err}</p>}
+            <div className="flex gap-2">
+              <button type="button" className="btn flex-1" onClick={() => setDlg(null)}>Annulla</button>
+              <button className="btn btn-accent flex-1">Conferma</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }
