@@ -227,7 +227,7 @@ export interface MiniHost {
   tap?: { lanes: { id: string; nickname: string; color: string; count: number }[] };
   reaction?: { go: boolean; responded: number };
   rps?: { round: number; rounds: number; alive: number; house?: RpsMove; counts: [number, number, number]; eliminated: number; done: boolean };
-  draw?: { names: string[]; winner?: { id: string; nickname: string; color: string } };
+  draw?: { names: string[]; winner?: { id: string; nickname: string; color: string }; labels?: string[] };
   /** stato del Modulo Gioco (forma decisa dal modulo) */
   plugin?: any;
 }

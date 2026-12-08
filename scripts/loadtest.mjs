@@ -53,6 +53,13 @@ function bot(i, cookie) {
         if (q0.type === 'rope' && s.phase === 'question' && pl.team) { let c = 0; const iv = setInterval(() => { c += 1 + Math.floor(Math.random() * 3); send('pull', c); }, 200); setTimeout(() => clearInterval(iv), 6000); }
         if (q0.type === 'chrono' && s.phase === 'question') setTimeout(() => send('stop', Date.now()), pl.startAt - Date.now() + pl.target + (Math.random() - 0.5) * 3000);
         if (q0.type === 'wheel' && pl.stage === 'spinning' && pl.canStop) setTimeout(() => send('stop'), 1500);
+        if (q0.type === 'simon' && s.phase === 'question' && pl.stage === 'input' && pl.alive && !pl.sent) setTimeout(() => send('seq', Array.from({ length: pl.len }, () => Math.floor(Math.random() * pl.lights))), 500 + Math.random() * 3000);
+        if (q0.type === 'marbles' && s.phase === 'question') setTimeout(() => send('pick', Math.floor(Math.random() * pl.points.length)), 300 + Math.random() * 3000);
+        if (q0.type === 'cards' && s.phase === 'question' && pl.alive) setTimeout(() => send('guess', Math.floor(Math.random() * 2)), 300 + Math.random() * 3000);
+        if (q0.type === 'duel' && s.phase === 'question' && pl.stage === 'go' && pl.alive && pl.inPair) { const ms = 200 + Math.floor(Math.random() * 600); setTimeout(() => send('shoot', ms), ms); }
+        if (q0.type === 'auction' && pl.stage === 'register') setTimeout(() => send('join'), 200 + Math.random() * 1500);
+        if (q0.type === 'auction' && pl.stage === 'running') setTimeout(() => send('leave'), 500 + Math.random() * 12000);
+        if (q0.type === 'rating' && pl.stage === 'vote' && s.phase === 'question' && !pl.isPerformer) setTimeout(() => send('vote', Math.floor(Math.random() * pl.labels.length)), 300 + Math.random() * 3000);
         return;
       }
       // minigiochi
@@ -128,7 +135,7 @@ await new Promise((r) => regia.on('open', r));
 const cmd = (c) => regia.send(JSON.stringify({ t: 'cmd', reqId: ++rid, ...c }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-cmd({ cmd: 'load_quiz', quizId: 'demo-v3' });
+cmd({ cmd: 'load_quiz', quizId: 'demo-v4' });
 await wait(500);
 console.log(`Lobby: ${state.playerCount} giocatori, ${state.onlineCount} online`);
 cmd({ cmd: 'next' });
@@ -144,7 +151,16 @@ while (state.phase !== 'final') {
       await wait(400);
     }
   }
-  if (state.phase === 'question' && state.question?.type === 'wheel' && state.mini?.plugin?.stage === 'ready') {
+  const pst = state.mini?.plugin?.stage;
+  const qt = state.question?.type;
+  if (state.phase === 'question' && ((qt === 'auction' && pst === 'register') || (qt === 'rating' && pst === 'announce') || qt === 'clock' || qt === 'website')) {
+    if (qt === 'auction') await wait(2500);
+    if (qt === 'rating') cmd({ cmd: 'mini', action: 'performer', value: state.leaderboard[0]?.id });
+    if (qt === 'clock') await wait(1000);
+    console.log(`  ${qt}: avanti`);
+    cmd({ cmd: 'next' });
+    await wait(600);
+  } else if (state.phase === 'question' && state.question?.type === 'wheel' && state.mini?.plugin?.stage === 'ready') {
     console.log('  ruota: giro');
     cmd({ cmd: 'next' });
     await wait(500);
@@ -160,7 +176,7 @@ while (state.phase !== 'final') {
     const q = state.question;
     if (state.mini?.plugin?.stage === 'race' || state.mini?.plugin?.stage === 'stopping') { await wait(500); continue; }
     const pl = state.mini?.plugin;
-    const extraP = pl ? (q.type === 'penalty' ? ` tiro ${pl.round}: esito ${'ABCDEF'[pl.outcome]} ${pl.goal ? 'GOL' : 'no'}` : q.type === 'horse' ? ` vince ${pl.horses[pl.winner]?.name}` : q.type === 'cups' ? ` pallina sotto ${pl.final + 1}` : q.type === 'rope' ? ` vince ${pl.winner}` : q.type === 'wheel' ? ` esce ${pl.sections[pl.result]}` : '') : '';
+    const extraP = pl ? (q.type === 'penalty' ? ` tiro ${pl.round}: esito ${'ABCDEF'[pl.outcome]} ${pl.goal ? 'GOL' : 'no'}` : q.type === 'horse' ? ` vince ${pl.horses[pl.winner]?.name}` : q.type === 'cups' ? ` pallina sotto ${pl.final + 1}` : q.type === 'rope' ? ` vince ${pl.winner}` : q.type === 'wheel' ? ` esce ${pl.sections[pl.result]}` : q.type === 'simon' ? ` round ${pl.round}: eliminati ${pl.eliminated}, in gioco ${pl.alive}` : q.type === 'cards' ? ` carta ${pl.turn}: eliminati ${pl.eliminated}, in gioco ${pl.alive}` : q.type === 'duel' ? ` round ${pl.round}: eliminati ${pl.eliminated?.length}, in vita ${pl.alive}` : q.type === 'marbles' ? ` cestello ${'ABCDEFG'[pl.basket]}` : q.type === 'auction' ? ` aggiudicato a ${pl.winner} per ${pl.price}` : q.type === 'rating' ? ` media ${pl.avg?.toFixed(2)} per ${pl.performer}` : '') : '';
     const extra = extraP + (q.type === 'rps' ? ` round ${state.mini.rps.round}: banco ${state.mini.rps.house}, eliminati ${state.mini.rps.eliminated}, rimasti ${state.mini.rps.alive}` : '');
     console.log(`${q.index + 1} (${q.type}): distribuzione ${JSON.stringify(state.reveal.distribution)}${extra}, vincitori ${state.reveal.winners.slice(0, 3).map((w) => w.nickname + ' ' + (w.value ?? '') + ' +' + w.points).join(', ') || '-'}${state.reveal.winners.length > 3 ? ' (+' + (state.reveal.winners.length - 3) + ')' : ''}`);
     cmd({ cmd: 'next' });

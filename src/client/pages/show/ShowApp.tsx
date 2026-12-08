@@ -450,7 +450,13 @@ function DrawView({ s }: { s: HostState }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-[2vw] p-[2.5vw] text-center">
       <div className="text-[2vw] text-muted">{s.question!.text}</div>
-      {d?.winner ? (
+      {d?.labels && (d.labels.length > 1 || !d.winner) ? (
+        <div className="flex flex-wrap justify-center gap-[1.2vw]">
+          {d.labels.map((l, i) => (
+            <div key={i} className="anim-pop rounded-3xl bg-surface px-[3vw] py-[1.5vw] font-display text-[4vw] text-accent" style={{ animationDelay: `${i * 0.25}s` }}>{l}</div>
+          ))}
+        </div>
+      ) : d?.winner ? (
         <>
           <div className="anim-pop"><Avatar name={d.winner.nickname} color={d.winner.color} size={180} /></div>
           <div className="anim-pop font-display text-[6vw] text-accent">{d.winner.nickname}</div>

@@ -11,16 +11,16 @@ Stato: ✅ fatto · 🔜 da fare
 | 4 | Ruota della Fortuna | ✅ |
 | 5 | Tiro alla Fune | ✅ |
 | 6 | Chrono Challenge (cronometro) | ✅ |
-| 7 | Morra Cinese (sasso carta forbice) | ✅ (base) |
-| 8 | Randomizer (estrazione) | ✅ (base) |
-| 9 | Simon | 🔜 |
-| 10 | Lucky Marbles | 🔜 |
-| 11 | Asta Interattiva | 🔜 |
-| 12 | Card Game (alta/bassa, rossa/nera) | 🔜 |
-| 13 | Duello | 🔜 |
-| 14 | Valutazione Performance (karaoke) | 🔜 |
-| 15 | Orologio & Slideshow (pause) | 🔜 |
-| 16 | Sito Web a schermo intero | 🔜 |
+| 7 | Morra Cinese (sasso carta forbice) | ✅ |
+| 8 | Randomizer (estrazione) | ✅ |
+| 9 | Simon | ✅ |
+| 10 | Lucky Marbles | ✅ |
+| 11 | Asta Interattiva | ✅ |
+| 12 | Card Game (alta/bassa, rossa/nera) | ✅ |
+| 13 | Duello | ✅ |
+| 14 | Valutazione Performance (karaoke) | ✅ |
+| 15 | Orologio (pause) | ✅ (slideshow 🔜) |
+| 16 | Sito Web a schermo intero | ✅ |
 
 ## 1. Corsa dei Cavalli
 - Opzioni: numero cavalli 4-6, nome di ogni cavallo, punti in palio, durata della corsa, arrivo ravvicinato/distanziato, miniatura posizioni durante la gara.

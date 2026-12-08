@@ -69,8 +69,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const store = new Store(opts.dataDir);
   const auth = new Auth(store);
   // quiz di esempio sempre disponibile (non tocca i quiz dell'utente)
-  if (!store.quizzes.some((q) => q.id === 'demo-v3')) {
-    store.quizzes = store.quizzes.filter((q) => q.id !== 'demo-v2' && q.id !== 'demo');
+  if (!store.quizzes.some((q) => q.id === 'demo-v4')) {
+    store.quizzes = store.quizzes.filter((q) => !['demo', 'demo-v2', 'demo-v3'].includes(q.id));
     store.quizzes.push(demoQuiz());
     store.save('quizzes');
   }

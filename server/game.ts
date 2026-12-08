@@ -71,7 +71,9 @@ export class Game {
   taps = new Map<string, number>();
   reaction = { goAt: 0, go: false, results: new Map<string, { ms: number | null; early: boolean }>() };
   rps = { round: 0, alive: new Set<string>(), moves: new Map<string, RpsMove>(), house: undefined as RpsMove | undefined, eliminated: 0, done: false };
-  draw = { winnerId: undefined as string | undefined, names: [] as string[] };
+  draw = { winnerId: undefined as string | undefined, names: [] as string[], winnerIds: [] as string[], labels: [] as string[] };
+  /** elementi già estratti in questa partita (Randomizer: "escludi estratti in precedenza") */
+  private drawn = new Set<string>();
   /** Modulo Gioco attivo (corsa, rigori, ruota...) */
   plugin?: MiniGame;
   private pluginTimers: NodeJS.Timeout[] = [];
@@ -113,6 +115,7 @@ export class Game {
         q.correct = order.indexOf(q.correct);
       }
     }
+    this.drawn.clear();
     this.gameId = 'g_' + crypto.randomBytes(6).toString('hex');
     this.startedAt = Date.now();
     this.qIndex = -1;
@@ -261,7 +264,30 @@ export class Game {
     if (q.type === 'draw') {
       const pool = [...this.players.values()].filter((p) => p.online);
       const winner = pool[crypto.randomInt(Math.max(1, pool.length))];
-      this.draw = { winnerId: winner?.id, names: pool.map((p) => p.nickname).sort(() => Math.random() - 0.5).slice(0, 40) };
+      const cfg = (q.mini ?? {}) as Record<string, any>;
+      const count = Math.max(1, Math.min(20, Number(cfg.count) || 1));
+      const exclude = cfg.exclude !== false;
+      const pick = <T,>(list: T[], key: (x: T) => string) => {
+        const avail = list.filter((x) => !exclude || !this.drawn.has(key(x)));
+        const src = avail.length ? avail : list;
+        const out = [...src].sort(() => Math.random() - 0.5).slice(0, count);
+        for (const x of out) this.drawn.add(key(x));
+        return out;
+      };
+      if (cfg.source === 'list' || cfg.source === 'range') {
+        let items: string[] = [];
+        if (cfg.source === 'list') items = (Array.isArray(cfg.items) ? cfg.items : []).map(String).filter((x: string) => x.trim());
+        else {
+          const a = Math.round(Number(cfg.from) || 1), b = Math.round(Number(cfg.to) || 100);
+          for (let n = Math.min(a, b); n <= Math.max(a, b) && items.length < 2000; n++) items.push(String(n));
+        }
+        if (!items.length) items = ['—'];
+        const labels = pick(items, (x) => 'item:' + x);
+        this.draw = { winnerId: undefined, winnerIds: [], labels, names: [...items].sort(() => Math.random() - 0.5).slice(0, 40) };
+      } else {
+        const chosen = pick(pool, (p) => p.id);
+        this.draw = { winnerId: chosen[0]?.id ?? winner?.id, winnerIds: chosen.map((p) => p.id), labels: chosen.map((p) => p.nickname), names: pool.map((p) => p.nickname).sort(() => Math.random() - 0.5).slice(0, 40) };
+      }
       this.endsAt = this.openedAt + DRAW_ANIM_MS;
       this.timer = setTimeout(() => this.doReveal(), DRAW_ANIM_MS);
       return this.changed();
@@ -635,9 +661,13 @@ export class Game {
         const eliminated = losers.length < this.rps.alive.size ? losers : [];
         for (const id of eliminated) this.rps.alive.delete(id);
         for (const [id, a] of this.answers) a.correct = this.rps.alive.has(id);
+        // punti per ogni round superato
+        const perWin = Number((q.mini as any)?.perWin) || 0;
+        if (perWin) for (const id of this.rps.alive) if (this.rps.moves.has(id)) award(id, perWin, `round ${this.rps.round}`);
         this.rps.eliminated = eliminated.length;
         distribution.splice(0, distribution.length, ...counts);
-        const rounds = q.rounds ?? 3;
+        const lastman = (q.mini as any)?.mode === 'lastman';
+        const rounds = lastman ? 30 : q.rounds ?? 3;
         this.rps.done = this.rps.round >= rounds || this.rps.alive.size <= 1;
         if (this.rps.done) {
           for (const id of this.rps.alive) {
@@ -653,10 +683,10 @@ export class Game {
         break;
       }
       case 'draw': {
-        const id = this.draw.winnerId;
-        if (id && this.players.has(id)) {
+        for (const id of this.draw.winnerIds) {
+          if (!this.players.has(id)) continue;
           this.answers.set(id, { value: 'estratto', ms: 0, correct: true, points: q.points });
-          award(id, q.points);
+          award(id, q.points, 'estratto');
         }
         break;
       }
@@ -813,7 +843,7 @@ export class Game {
     this.taps.clear();
     this.reaction = { goAt: 0, go: false, results: new Map() };
     this.rps = { round: 0, alive: new Set(), moves: new Map(), house: undefined, eliminated: 0, done: false };
-    this.draw = { winnerId: undefined, names: [] };
+    this.draw = { winnerId: undefined, names: [], winnerIds: [], labels: [] };
   }
 
   private clearTimers() {
@@ -912,7 +942,13 @@ export class Game {
       }
       case 'draw': {
         const w = this.phase === 'reveal' && this.draw.winnerId ? this.players.get(this.draw.winnerId) : undefined;
-        return { draw: { names: this.draw.names, winner: w ? { id: w.id, nickname: w.nickname, color: w.color } : undefined } };
+        return {
+          draw: {
+            names: this.draw.names,
+            winner: w ? { id: w.id, nickname: w.nickname, color: w.color } : undefined,
+            labels: this.phase === 'reveal' ? this.draw.labels : undefined,
+          },
+        };
       }
       default:
         return undefined;
@@ -970,7 +1006,7 @@ export class Game {
           house: this.phase === 'reveal' ? this.rps.house : undefined,
         };
       case 'draw':
-        return { drawWinner: this.phase === 'reveal' ? this.draw.winnerId === id : undefined };
+        return { drawWinner: this.phase === 'reveal' ? this.draw.winnerIds.includes(id) : undefined };
       default:
         return undefined;
     }

@@ -33,10 +33,8 @@ function newQuestion(type: QuestionType = 'choice'): Question {
       return { ...base, text: 'Gara di tap: tocca più veloce che puoi!', timeLimit: 10 };
     case 'reaction':
       return { ...base, text: 'Riflessi: tocca appena diventa verde!', timeLimit: 5 };
-    case 'rps':
-      return { ...base, text: 'Sasso carta forbice contro il banco', timeLimit: 10, rounds: 3 };
     case 'draw':
-      return { ...base, text: 'Estrazione a sorte', timeLimit: 6, points: 0 };
+      return { ...base, text: 'Estrazione a sorte', timeLimit: 6, points: 0, mini: miniDefaults('draw') };
     case 'horse':
       return { ...base, text: 'Scegli il tuo cavallo vincente!', timeLimit: 20, mini: miniDefaults('horse') };
     case 'penalty':
@@ -49,6 +47,24 @@ function newQuestion(type: QuestionType = 'choice'): Question {
       return { ...base, text: 'Tiro alla Fune: ROSSI contro BLU!', timeLimit: 30, mini: miniDefaults('rope') };
     case 'chrono':
       return { ...base, text: 'Chrono Challenge: conta e premi al momento giusto!', timeLimit: 0, mini: miniDefaults('chrono') };
+    case 'simon':
+      return { ...base, text: 'Simon: ricorda la sequenza!', timeLimit: 15, points: 500, mini: miniDefaults('simon') };
+    case 'marbles':
+      return { ...base, text: 'Dove cadrà la biglia?', timeLimit: 15, points: 0, mini: miniDefaults('marbles') };
+    case 'auction':
+      return { ...base, text: 'Asta Interattiva', timeLimit: 0, points: 0, mini: miniDefaults('auction') };
+    case 'cards':
+      return { ...base, text: 'Indovina la prossima carta!', timeLimit: 10, points: 1000, mini: miniDefaults('cards') };
+    case 'duel':
+      return { ...base, text: 'Duello! Chi spara per primo?', timeLimit: 5, points: 300, mini: miniDefaults('duel') };
+    case 'rating':
+      return { ...base, text: "Valuta l'esibizione", timeLimit: 20, points: 500, mini: miniDefaults('rating') };
+    case 'clock':
+      return { ...base, text: 'Pausa', timeLimit: 0, points: 0, mini: miniDefaults('clock') };
+    case 'website':
+      return { ...base, text: 'Sito web', timeLimit: 0, points: 0, mini: miniDefaults('website') };
+    case 'rps':
+      return { ...base, text: 'Sasso carta forbice contro il banco', timeLimit: 10, rounds: 3, mini: miniDefaults('rps') };
     case 'info':
       return { ...base, text: '', subtitle: '', timeLimit: 0, points: 0 };
     case 'scores':
@@ -493,7 +509,7 @@ function changeType(s: Question, t: QuestionType) {
   if (t === 'closest') s.numericAnswer ??= 0;
   if (t === 'buzzer') { s.penalty ??= fresh.penalty; s.answerText ??= ''; }
   if (t === 'rps') s.rounds ??= 3;
-  if (PLUGIN_TYPES.includes(t as PluginType)) {
+  if (MINI_CONFIG[t]) {
     s.mini = { ...miniDefaults(t as PluginType), ...(s.type === t ? s.mini : {}) };
     if (!s.text) s.text = fresh.text;
     s.timeLimit = fresh.timeLimit || s.timeLimit;

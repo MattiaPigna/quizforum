@@ -135,11 +135,17 @@ function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Q
   let nextLabel = '';
   switch (state.phase) {
     case 'lobby': nextLabel = '▶ Inizia il quiz'; break;
-    case 'intro': nextLabel = type === 'info' ? '▶ Avanti' : type && ['tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono'].includes(type) ? '▶ Avvia il gioco' : '▶ Apri le risposte'; break;
+    case 'intro': nextLabel = type === 'info' ? '▶ Avanti' : type && !['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'info', 'scores'].includes(type) ? '▶ Avvia il gioco' : '▶ Apri le risposte'; break;
     case 'question':
       if (type === 'wheel') {
         const st = state.mini?.plugin?.stage;
         nextLabel = st === 'ready' ? '🎡 Gira la ruota!' : st === 'spinning' ? '✋ Ferma la ruota' : '…';
+      } else if (type === 'auction') {
+        nextLabel = state.mini?.plugin?.stage === 'register' ? "🔨 Avvia l'asta" : "⏹ Chiudi l'asta al prezzo attuale";
+      } else if (type === 'rating' && state.mini?.plugin?.stage === 'announce') {
+        nextLabel = '🗳 Apri il voto';
+      } else if (type === 'clock' || type === 'website') {
+        nextLabel = '▶ Avanti';
       } else nextLabel = type === 'draw' ? '🎲 Mostra il vincitore' : '⏹ Chiudi le risposte';
       break;
     case 'closed':
@@ -147,13 +153,20 @@ function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Q
         : type === 'horse' ? '🏁 Fai partire la corsa'
         : type === 'penalty' ? '⚽ Tira il rigore'
         : type === 'cups' ? '🥤 Alza le coppette'
+        : type === 'simon' ? '✅ Controlla le sequenze'
+        : type === 'cards' ? '🃏 Scopri la carta'
+        : type === 'marbles' ? '🔮 Lascia cadere la biglia'
+        : type === 'duel' ? '💥 Mostra il risultato'
+        : type === 'rating' ? '📊 Mostra i voti'
         : '👁 Rivela la risposta';
       break;
     case 'reveal':
       if (type === 'rps' && state.mini?.rps && !state.mini.rps.done) nextLabel = '▶ Prossimo round';
       else if (type === 'horse' && state.mini?.plugin?.stage === 'race') nextLabel = '… corsa in corso';
       else if (type === 'penalty' && state.mini?.plugin && state.mini.plugin.round < state.mini.plugin.kicks) nextLabel = '▶ Prossimo tiro';
-      else if ((type === 'cups' || type === 'rope') && state.mini?.plugin && state.mini.plugin.round < state.mini.plugin.rounds) nextLabel = '▶ Prossimo round';
+      else if ((type === 'cups' || type === 'rope' || type === 'marbles') && state.mini?.plugin && state.mini.plugin.round < state.mini.plugin.rounds) nextLabel = '▶ Prossimo round';
+      else if ((type === 'simon' || type === 'duel') && state.mini?.plugin && state.mini.plugin.done === false) nextLabel = '▶ Prossimo round';
+      else if (type === 'cards' && state.mini?.plugin && state.mini.plugin.done === false) nextLabel = '▶ Prossima carta';
       else if (state.settings.showLeaderboardEveryQuestion && scored && state.hasNext) nextLabel = '▶ Mostra classifica';
       else nextLabel = state.hasNext ? '▶ Avanti' : '🏆 Classifica finale';
       break;
@@ -218,6 +231,21 @@ function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Q
           {state.buzzQueue.filter((b) => b.status === 'waiting').length > 0 && (
             <p className="mt-3 text-sm text-muted">In coda: {state.buzzQueue.filter((b) => b.status === 'waiting').map((b) => b.nickname).join(', ')}</p>
           )}
+        </div>
+      )}
+
+      {state.phase === 'question' && type === 'rating' && state.mini?.plugin?.stage === 'announce' && (
+        <div className="mb-4 rounded-xl border-2 border-[var(--fq-accent)] p-4">
+          <p className="mb-2 text-sm">Chi si esibisce? <b className="text-accent">{state.mini.plugin.performer || 'nessuno'}</b></p>
+          <select className="input" value="" onChange={(e) => e.target.value && cmd({ cmd: 'mini', action: 'performer', value: e.target.value })}>
+            <option value="">Scegli il giocatore…</option>
+            {state.leaderboard.map((p) => <option key={p.id} value={p.id}>{p.nickname}</option>)}
+          </select>
+        </div>
+      )}
+      {state.phase === 'question' && type === 'clock' && (
+        <div className="mb-4 flex gap-2">
+          {[-60, 60, 300].map((sec) => <button key={sec} className="btn" onClick={() => cmd({ cmd: 'mini', action: 'add', value: sec })}>{sec > 0 ? '+' : ''}{sec / 60} min</button>)}
         </div>
       )}
 

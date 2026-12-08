@@ -5,7 +5,7 @@ import { miniDefaults } from '../src/shared/types';
 export function demoQuiz(): Quiz {
   const now = Date.now();
   return {
-    id: 'demo-v3',
+    id: 'demo-v4',
     title: 'Quiz di prova (tutti i giochi)',
     createdAt: now,
     updatedAt: now,
@@ -27,6 +27,13 @@ export function demoQuiz(): Quiz {
       { id: 'm7', type: 'cups', text: 'Sotto quale coppetta si trova la pallina?', options: [], correct: 0, timeLimit: 10, points: 800, mini: miniDefaults('cups') },
       { id: 'm8', type: 'rope', text: 'Tiro alla Fune: ROSSI contro BLU!', options: [], correct: 0, timeLimit: 20, points: 500, mini: miniDefaults('rope') },
       { id: 'm9', type: 'chrono', text: 'Chrono Challenge: conta fino a 10!', options: [], correct: 0, timeLimit: 0, points: 1000, mini: miniDefaults('chrono') },
+      { id: 'm11', type: 'simon', text: 'Simon: ricorda la sequenza!', options: [], correct: 0, timeLimit: 15, points: 500, mini: { ...miniDefaults('simon'), rounds: 3 } },
+      { id: 'm12', type: 'marbles', text: 'Dove cadrà la biglia?', options: [], correct: 0, timeLimit: 12, points: 0, mini: miniDefaults('marbles') },
+      { id: 'm13', type: 'cards', text: 'Indovina la prossima carta!', options: [], correct: 0, timeLimit: 10, points: 1000, mini: { ...miniDefaults('cards'), cards: 3 } },
+      { id: 'm14', type: 'duel', text: 'Duello! Chi spara per primo?', options: [], correct: 0, timeLimit: 4, points: 300, mini: { ...miniDefaults('duel'), mode: 'elimination', rounds: 2 } },
+      { id: 'm15', type: 'auction', text: 'Asta Interattiva', options: [], correct: 0, timeLimit: 0, points: 0, mini: { ...miniDefaults('auction'), tick: 1 } },
+      { id: 'm16', type: 'rating', text: "Valuta l'esibizione", options: [], correct: 0, timeLimit: 10, points: 500, mini: miniDefaults('rating') },
+      { id: 'm17', type: 'clock', text: 'Pausa', options: [], correct: 0, timeLimit: 0, points: 0, mini: { ...miniDefaults('clock'), minutes: 0, seconds: 5 } },
       { id: 'm10', type: 'wheel', text: 'Ruota della Fortuna per il primo in classifica', options: [], correct: 0, timeLimit: 0, points: 0, mini: miniDefaults('wheel') },
     ],
   };

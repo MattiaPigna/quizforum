@@ -5,6 +5,10 @@ import { TYPE_INFO } from '../../shared/types';
 import { serverNow } from '../lib/socket';
 import { useCountdown } from '../lib/theme';
 import { Avatar } from './common';
+import {
+  SimonShow, MarblesShow, AuctionShow, CardsShow, DuelShow, RatingShow, ClockShow, WebsiteShow,
+  SimonPad, MarblesPad, AuctionPad, CardsPad, DuelPad, RatingPad, ClockPad,
+} from './MiniPlugins2';
 
 type SendFn = (m: any) => Promise<{ ok: boolean; error?: string }>;
 
@@ -66,6 +70,14 @@ export function PluginShow({ s }: { s: HostState }) {
     case 'wheel': return <WheelShow m={m} header={header} winners={winners} />;
     case 'rope': return <RopeShow s={s} m={m} header={header} winners={winners} />;
     case 'chrono': return <ChronoShow s={s} m={m} header={header} />;
+    case 'simon': return <SimonShow s={s} m={m} header={header} winners={winners} />;
+    case 'marbles': return <MarblesShow s={s} m={m} header={header} winners={winners} />;
+    case 'auction': return <AuctionShow s={s} m={m} header={header} />;
+    case 'cards': return <CardsShow s={s} m={m} header={header} winners={winners} />;
+    case 'duel': return <DuelShow s={s} m={m} header={header} winners={winners} />;
+    case 'rating': return <RatingShow s={s} m={m} header={header} />;
+    case 'clock': return <ClockShow m={m} />;
+    case 'website': return <WebsiteShow m={m} />;
     default: return null;
   }
 }
@@ -454,6 +466,16 @@ export function PluginPad({ state, send }: { state: PlayerState; send: SendFn })
     case 'chrono':
       body = <ChronoPad m={m} phase={state.phase} onStop={() => act('stop', serverNow())} />;
       break;
+    case 'simon': body = <SimonPad state={state} m={m} act={act} />; break;
+    case 'marbles': body = <MarblesPad state={state} m={m} act={act} />; break;
+    case 'auction': body = <AuctionPad m={m} act={act} />; break;
+    case 'cards': body = <CardsPad state={state} m={m} act={act} />; break;
+    case 'duel': body = <DuelPad state={state} m={m} act={act} />; break;
+    case 'rating': body = <RatingPad state={state} m={m} act={act} />; break;
+    case 'clock': body = <ClockPad m={m} />; break;
+    case 'website':
+      body = wait('Guarda il maxischermo', 'Stiamo mostrando un sito web');
+      break;
   }
 
   return (
@@ -530,6 +552,12 @@ export function pluginResultTitle(type: string, correct: boolean | null): string
     wheel: ['Hai vinto!', 'Hai perso punti!'],
     rope: ['La tua squadra ha vinto!', 'La tua squadra ha perso'],
     chrono: ['Orologio perfetto!', 'Non abbastanza preciso'],
+    simon: ['Sequenza giusta!', 'Spiacente, sei fuori dal gioco!'],
+    marbles: ['Hai indovinato il cestello!', 'Peccato!'],
+    auction: ['Aggiudicato a te!', 'Asta persa'],
+    cards: ['Hai indovinato!', 'Spiacente, sei fuori dal gioco!'],
+    duel: ['Sei ancora in piedi!', 'Sei stato battuto!'],
+    rating: ['Ecco il tuo voto!', 'Peccato!'],
   };
   return (t[type] ?? ['Hai vinto!', 'Peccato!'])[correct ? 0 : 1];
 }
