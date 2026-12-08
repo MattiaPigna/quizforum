@@ -1,0 +1,130 @@
+// Test di carico: simula N telefoni che si registrano, entrano e giocano l'intero quiz di prova.
+// Uso: avvia il server con FQ_HOST_KEY=test, poi:  node scripts/loadtest.mjs [giocatori] [porta]
+import WebSocket from 'ws';
+
+const N = Number(process.argv[2] || 300);
+const PORT = Number(process.argv[3] || 8080);
+const KEY = process.env.FQ_HOST_KEY || 'test';
+const BASE = `http://localhost:${PORT}`;
+const WSBASE = `ws://localhost:${PORT}/ws`;
+const run = Date.now().toString(36).slice(-4);
+
+async function post(path, body) {
+  const r = await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const cookie = r.headers.get('set-cookie')?.split(';')[0];
+  const json = await r.json();
+  if (!r.ok) throw new Error(json.error);
+  return { json, cookie };
+}
+
+const pin = (i) => String(100000 + ((i * 7919 + 13) % 899999)).padStart(6, '0');
+const stats = { connected: 0, answers: 0, acksOk: 0, acksErr: 0, errors: new Map(), latency: [] };
+
+function bot(i, cookie) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`${WSBASE}?role=player`, { headers: { cookie } });
+    let lastQ = -1;
+    let reqId = 0;
+    const sent = new Map();
+    ws.on('open', () => { stats.connected++; resolve(ws); });
+    ws.on('message', (raw) => {
+      const m = JSON.parse(raw);
+      if (m.t === 'ack') {
+        const t0 = sent.get(m.reqId);
+        if (t0) stats.latency.push(Date.now() - t0);
+        if (m.ok) stats.acksOk++;
+        else { stats.acksErr++; stats.errors.set(m.error, (stats.errors.get(m.error) || 0) + 1); }
+      }
+      if (m.t !== 'player_state') return;
+      const s = m.state;
+      if (s.phase === 'question' && s.question && s.question.index !== lastQ && !s.answered) {
+        lastQ = s.question.index;
+        const q = s.question;
+        // risponde dopo un tempo casuale (0,3 - 4 s), come una persona vera
+        setTimeout(() => {
+          const id = ++reqId;
+          sent.set(id, Date.now());
+          stats.answers++;
+          if (q.type === 'buzzer') {
+            if (Math.random() < 0.2) ws.send(JSON.stringify({ t: 'buzz', reqId: id, qIndex: q.index, clientTs: Date.now() }));
+            else stats.answers--;
+          } else if (q.type === 'closest') {
+            ws.send(JSON.stringify({ t: 'answer', reqId: id, qIndex: q.index, value: String(1995 + Math.floor(Math.random() * 20)), clientTs: Date.now() }));
+          } else {
+            ws.send(JSON.stringify({ t: 'answer', reqId: id, qIndex: q.index, value: String(Math.floor(Math.random() * q.options.length)), clientTs: Date.now() }));
+          }
+        }, 300 + Math.random() * 3700);
+      }
+    });
+    ws.on('error', (e) => { stats.errors.set(e.message, (stats.errors.get(e.message) || 0) + 1); resolve(null); });
+  });
+}
+
+const t0 = Date.now();
+console.log(`Registrazione di ${N} giocatori...`);
+const cookies = [];
+for (let i = 0; i < N; i += 25) {
+  const batch = [];
+  for (let j = i; j < Math.min(N, i + 25); j++) {
+    let p = pin(j);
+    if (/^(\d)\1{5}$/.test(p)) p = '482915';
+    batch.push(post('/api/register', { nickname: `bot${run}_${j}`, pin: p }).then((r) => r.cookie));
+  }
+  cookies.push(...(await Promise.all(batch)));
+}
+console.log(`  fatto in ${Date.now() - t0} ms`);
+
+const sockets = await Promise.all(cookies.map((c, i) => bot(i, c)));
+console.log(`Connessi: ${stats.connected}/${N}`);
+
+// regia
+const regia = new WebSocket(`${WSBASE}?role=regia&key=${KEY}`);
+let state = null;
+let rid = 0;
+regia.on('message', (raw) => {
+  const m = JSON.parse(raw);
+  if (m.t === 'host_state') state = m.state;
+  if (m.t === 'ack' && !m.ok) console.log('  regia errore:', m.error);
+});
+await new Promise((r) => regia.on('open', r));
+const cmd = (c) => regia.send(JSON.stringify({ t: 'cmd', reqId: ++rid, ...c }));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+cmd({ cmd: 'load_quiz', quizId: 'demo' });
+await wait(500);
+console.log(`Lobby: ${state.playerCount} giocatori, ${state.onlineCount} online`);
+cmd({ cmd: 'next' });
+
+while (state.phase !== 'final') {
+  await wait(250);
+  if (state.phase === 'question' && state.question?.type === 'buzzer') {
+    const cur = state.buzzQueue.find((b) => b.status === 'current');
+    if (cur) {
+      const correct = state.buzzQueue.filter((b) => b.status === 'wrong').length >= 1;
+      console.log(`  buzz: di turno ${cur.nickname} (${cur.ms} ms) -> ${correct ? 'giusto' : 'sbagliato'}`);
+      cmd({ cmd: 'judge_buzz', correct });
+      await wait(400);
+    }
+  }
+  if (state.phase === 'reveal') {
+    const q = state.question;
+    console.log(`Domanda ${q.index + 1} (${q.type}): ${state.answeredCount} risposte, distribuzione ${JSON.stringify(state.reveal.distribution)}, vincitori ${state.reveal.winners.map((w) => w.nickname + ' +' + w.points).join(', ') || '-'}`);
+    cmd({ cmd: 'next' });
+    await wait(300);
+  } else if (state.phase === 'leaderboard') {
+    cmd({ cmd: 'next' });
+    await wait(300);
+  }
+}
+
+const top = state.leaderboard.slice(0, 3).map((p) => `${p.rank}. ${p.nickname} ${p.score}`).join(' | ');
+const lat = stats.latency.sort((a, b) => a - b);
+const pct = (p) => lat[Math.min(lat.length - 1, Math.floor(lat.length * p))] ?? 0;
+console.log(`\nFinale. Podio: ${top}`);
+console.log(`Risposte inviate: ${stats.answers}, accettate: ${stats.acksOk}, rifiutate: ${stats.acksErr}`);
+console.log(`Latenza conferma risposta: mediana ${pct(0.5)} ms, 95% ${pct(0.95)} ms, max ${lat.at(-1)} ms`);
+if (stats.errors.size) console.log('Errori:', Object.fromEntries(stats.errors));
+console.log(`Durata totale: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+for (const s of sockets) s?.close();
+regia.close();
+process.exit(0);

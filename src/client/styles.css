@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+:root {
+  --fq-bg: #0b0b1a;
+  --fq-surface: #17172e;
+  --fq-text: #f4f4ff;
+  --fq-accent: #ffcc00;
+  --fq-correct: #30a46c;
+  --fq-wrong: #e5484d;
+  --fq-font-display: "Segoe UI Black", "Arial Black", system-ui, sans-serif;
+  --fq-font-body: "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--fq-bg);
+  color: var(--fq-text);
+  font-family: var(--fq-font-body);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+.font-display { font-family: var(--fq-font-display); letter-spacing: -0.01em; }
+.bg-surface { background: var(--fq-surface); }
+.bg-app { background: var(--fq-bg); }
+.text-accent { color: var(--fq-accent); }
+.bg-accent { background: var(--fq-accent); color: #111; }
+.bg-correct { background: var(--fq-correct); }
+.bg-wrong { background: var(--fq-wrong); }
+.text-correct { color: var(--fq-correct); }
+.text-wrong { color: var(--fq-wrong); }
+.border-soft { border-color: color-mix(in srgb, var(--fq-text) 14%, transparent); }
+.text-muted { color: color-mix(in srgb, var(--fq-text) 60%, transparent); }
+
+.stage-bg {
+  background:
+    radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--fq-accent) 18%, transparent), transparent 70%),
+    radial-gradient(900px 500px at 100% 110%, color-mix(in srgb, var(--fq-a1) 25%, transparent), transparent 70%),
+    var(--fq-bg);
+}
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  border-radius: .75rem; padding: .6rem 1rem; font-weight: 700;
+  background: var(--fq-surface); border: 1px solid color-mix(in srgb, var(--fq-text) 14%, transparent);
+  transition: transform .08s ease, filter .15s ease;
+  cursor: pointer; user-select: none;
+}
+.btn:hover { filter: brightness(1.15); }
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.btn-accent { background: var(--fq-accent); color: #111; border-color: transparent; }
+.btn-danger { background: var(--fq-wrong); color: #fff; border-color: transparent; }
+.btn-correct { background: var(--fq-correct); color: #fff; border-color: transparent; }
+
+.input {
+  width: 100%; border-radius: .75rem; padding: .75rem 1rem;
+  background: color-mix(in srgb, var(--fq-text) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fq-text) 18%, transparent);
+  color: var(--fq-text); outline: none; font-size: 1rem;
+}
+.input:focus { border-color: var(--fq-accent); }
+
+@keyframes pop-in { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fq-accent) 60%, transparent); } 100% { box-shadow: 0 0 0 40px transparent; } }
+.anim-pop { animation: pop-in .35s cubic-bezier(.2,1.4,.4,1) both; }
+.anim-up { animation: slide-up .45s ease both; }
+.pulse { animation: pulse-ring 1.4s ease-out infinite; }
