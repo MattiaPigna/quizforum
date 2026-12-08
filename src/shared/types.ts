@@ -5,14 +5,15 @@ export type AnswerType = 'choice' | 'truefalse' | 'fastest' | 'buzzer' | 'closes
 /** Minigiochi */
 export type GameType = 'tap' | 'reaction' | 'rps' | 'draw' | PluginType;
 /** Moduli Gioco con motore dedicato (server/minigames) */
-export type PluginType = 'horse' | 'penalty' | 'cups' | 'wheel' | 'rope' | 'chrono';
-export const PLUGIN_TYPES: PluginType[] = ['horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono'];
+export type PluginType = 'horse' | 'penalty' | 'cups' | 'wheel' | 'rope' | 'chrono'
+  | 'simon' | 'marbles' | 'auction' | 'cards' | 'duel' | 'rating' | 'clock' | 'website';
+export const PLUGIN_TYPES: PluginType[] = ['horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono', 'simon', 'marbles', 'auction', 'cards', 'duel', 'rating', 'clock', 'website'];
 /** Slide senza gioco */
 export type SlideType = 'info' | 'scores';
 export type QuestionType = AnswerType | GameType | SlideType;
 
-export const SCORED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono'];
-export const TIMED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'horse', 'penalty', 'cups', 'rope', 'chrono'];
+export const SCORED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono', 'simon', 'marbles', 'auction', 'cards', 'duel', 'rating'];
+export const TIMED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'horse', 'penalty', 'cups', 'rope', 'chrono', 'simon', 'marbles', 'cards', 'duel', 'rating'];
 
 /** Un elemento della scaletta: domanda, minigioco o slide */
 export interface Question {
@@ -341,6 +342,14 @@ export const TYPE_INFO: Record<QuestionType, { label: string; group: 'Domande' |
   cups: { label: 'Trova la Pallina', group: 'Minigiochi', help: 'La pallina va sotto una coppetta, le coppette si mescolano: indovina dov\'è.' },
   wheel: { label: 'Ruota della Fortuna', group: 'Minigiochi', help: 'Estrae un premio, un giocatore o punti bonus. Un giocatore può fermare la ruota dal telefono.' },
   rope: { label: 'Tiro alla Fune', group: 'Minigiochi', help: 'Squadra ROSSA contro squadra BLU: ogni pressione tira la fune.' },
+  simon: { label: 'Simon', group: 'Minigiochi', help: 'Osserva la sequenza di luci e ripetila sul telefono. Chi sbaglia è eliminato, la sequenza si allunga a ogni round.' },
+  marbles: { label: 'Lucky Marbles', group: 'Minigiochi', help: 'Dove cadrà la biglia? Prevedi il cestello e vinci i suoi punti.' },
+  auction: { label: 'Asta Interattiva', group: 'Minigiochi', help: 'Il prezzo sale: premi per abbandonare l\'offerta. L\'ultimo rimasto si aggiudica l\'oggetto.' },
+  cards: { label: 'Card Game', group: 'Minigiochi', help: 'Indovina la prossima carta: più alta o più bassa, oppure rossa o nera. Chi sbaglia è eliminato.' },
+  duel: { label: 'Duello', group: 'Minigiochi', help: 'Spara per primo dopo il "DUELLO!": chi spara troppo presto perde. Duelli a coppie o eliminazione dei più lenti.' },
+  rating: { label: 'Valutazione Performance', group: 'Minigiochi', help: 'Il pubblico vota l\'esibizione di un giocatore (es. karaoke): da Scarso a Eccellente.' },
+  clock: { label: 'Orologio (pausa)', group: 'Slide', help: 'Conto alla rovescia per le pause, con titolo e messaggio.' },
+  website: { label: 'Sito Web', group: 'Slide', help: 'Mostra un sito web a schermo intero; "Avanti" passa alla diapositiva successiva.' },
   chrono: { label: 'Chrono Challenge', group: 'Minigiochi', help: 'Conta fino al tempo obiettivo e premi: vince chi ha l\'orologio biologico più preciso.' },
   info: { label: 'Slide di testo', group: 'Slide', help: 'Titolo, sottotitolo e immagine: per introdurre un round, una pausa, gli sponsor…' },
   scores: { label: 'Classifica', group: 'Slide', help: 'Mostra la classifica in questo punto della scaletta.' },
@@ -382,7 +391,72 @@ export interface MiniField {
   hint?: string;
 }
 
-export const MINI_CONFIG: Record<PluginType, MiniField[]> = {
+export const MINI_CONFIG: Partial<Record<QuestionType, MiniField[]>> = {
+  rps: [
+    { key: 'mode', label: 'Modalità di gioco', kind: 'select', def: 'rounds', options: [{ value: 'rounds', label: 'Round: numero prestabilito di round' }, { value: 'lastman', label: 'Ultimo Uomo: finché ne rimane uno' }] },
+    { key: 'perWin', label: 'Punti per ogni risposta esatta', kind: 'number', def: 0, min: 0, max: 100000 },
+    { key: 'hideEliminated', label: 'Nascondi giocatori eliminati', kind: 'toggle', def: false },
+  ],
+  draw: [
+    { key: 'count', label: 'Numero elementi da estrarre', kind: 'number', def: 1, min: 1, max: 20 },
+    { key: 'source', label: 'Cosa estrarre', kind: 'select', def: 'players', options: [{ value: 'players', label: 'Giocatori' }, { value: 'list', label: 'Elementi di un elenco' }, { value: 'range', label: 'Numeri da un intervallo' }] },
+    { key: 'items', label: 'Elenco (uno per riga)', kind: 'list', def: [], hint: 'Solo per "Elementi di un elenco"' },
+    { key: 'from', label: 'Intervallo: da', kind: 'number', def: 1, min: -100000, max: 100000 },
+    { key: 'to', label: 'Intervallo: a', kind: 'number', def: 100, min: -100000, max: 100000 },
+    { key: 'exclude', label: 'Escludi elementi estratti in precedenza', kind: 'toggle', def: true },
+  ],
+  simon: [
+    { key: 'lights', label: 'Numero luci (2-6)', kind: 'number', def: 4, min: 2, max: 6 },
+    { key: 'startLen', label: 'Lunghezza sequenza iniziale', kind: 'number', def: 3, min: 1, max: 10 },
+    { key: 'mode', label: 'Modalità di gioco', kind: 'select', def: 'rounds', options: [{ value: 'rounds', label: 'Round: numero massimo di round' }, { value: 'lastman', label: 'Ultimo Uomo: finché ne rimane uno' }] },
+    { key: 'rounds', label: 'Numero round', kind: 'number', def: 5, min: 1, max: 20 },
+    { key: 'speed', label: 'Velocità sequenza', kind: 'select', def: 'normal', options: [{ value: 'slow', label: 'Lento' }, { value: 'normal', label: 'Normale' }, { value: 'fast', label: 'Veloce' }] },
+    { key: 'perRound', label: 'Punti per ogni risposta esatta', kind: 'number', def: 100, min: 0, max: 100000 },
+    { key: 'letters', label: 'Mostra lettere sulle luci', kind: 'toggle', def: true },
+  ],
+  marbles: [
+    { key: 'baskets', label: 'Punti dei cestelli (A, B, C…)', kind: 'list', def: ['100', '300', '1000', '300', '100'], hint: 'Uno per riga, da 3 a 7 cestelli' },
+    { key: 'rounds', label: 'Numero di round', kind: 'number', def: 1, min: 1, max: 10 },
+    { key: 'pattern', label: 'Schema dei pioli', kind: 'select', def: 'pyramid', options: [{ value: 'pyramid', label: 'Piramide classica' }, { value: 'zigzag', label: 'Percorso zig-zag' }] },
+  ],
+  auction: [
+    { key: 'item', label: 'Oggetto in vendita', kind: 'text', def: 'Premio misterioso' },
+    { key: 'description', label: 'Descrizione', kind: 'text', def: '' },
+    { key: 'start', label: 'Inizia offerta a', kind: 'number', def: 10, min: 0, max: 1000000 },
+    { key: 'step', label: 'Incremento offerta', kind: 'number', def: 5, min: 1, max: 100000 },
+    { key: 'tick', label: 'Incremento timer (s)', kind: 'number', def: 2, min: 1, max: 10 },
+    { key: 'currency', label: 'Valuta', kind: 'text', def: '€' },
+    { key: 'register', label: 'Gli offerenti devono registrarsi all\'asta', kind: 'toggle', def: true },
+    { key: 'payPoints', label: 'Si paga con i punti del quiz', kind: 'toggle', def: false },
+  ],
+  cards: [
+    { key: 'mode', label: 'Modalità di gioco', kind: 'select', def: 'highlow', options: [{ value: 'highlow', label: 'Alta / Bassa' }, { value: 'redblack', label: 'Rossa / Nera' }] },
+    { key: 'cards', label: 'Numero carte', kind: 'number', def: 5, min: 1, max: 20 },
+    { key: 'lastWins', label: 'Fai vincere l\'ultimo sopravvissuto', kind: 'toggle', def: true, hint: 'Se sbagliano tutti, vincono quelli rimasti al turno prima' },
+  ],
+  duel: [
+    { key: 'mode', label: 'Modalità di gioco', kind: 'select', def: 'random', options: [{ value: 'random', label: 'Duello casuale (a coppie)' }, { value: 'elimination', label: 'Eliminazione (i più lenti escono)' }] },
+    { key: 'rounds', label: 'Numero round', kind: 'number', def: 3, min: 1, max: 30 },
+    { key: 'percent', label: 'Percentuale di eliminazione', kind: 'number', def: 50, min: 5, max: 95, hint: 'Solo modalità eliminazione' },
+    { key: 'losePenalty', label: 'Penalità per il perdente', kind: 'number', def: 100, min: 0, max: 100000 },
+    { key: 'earlyPenalty', label: 'Penalità per chi spara quando non deve', kind: 'number', def: 50, min: 0, max: 100000 },
+    { key: 'survivor', label: 'Punti all\'ultimo sopravvissuto', kind: 'number', def: 500, min: 0, max: 100000 },
+  ],
+  rating: [
+    { key: 'performer', label: 'Chi si esibisce', kind: 'text', def: '', hint: 'Nome del giocatore (si può scegliere anche dalla regia durante lo show)' },
+    { key: 'labels', label: 'Voti', kind: 'list', def: ['Scarso', 'Sufficiente', 'Discreto', 'Buono', 'Eccellente'] },
+    { key: 'hideCount', label: 'Nascondi contatore voti', kind: 'toggle', def: false },
+  ],
+  clock: [
+    { key: 'minutes', label: 'Minuti', kind: 'number', def: 10, min: 0, max: 180 },
+    { key: 'seconds', label: 'Secondi', kind: 'number', def: 0, min: 0, max: 59 },
+    { key: 'message', label: 'Annuncio / messaggio', kind: 'text', def: 'Pausa! Si riprende tra poco' },
+    { key: 'endText', label: 'Testo alla scadenza', kind: 'text', def: 'Si riparte!' },
+  ],
+  website: [
+    { key: 'url', label: 'Indirizzo web', kind: 'text', def: 'https://' },
+    { key: 'zoom', label: 'Zoom (%)', kind: 'number', def: 100, min: 25, max: 300 },
+  ],
   horse: [
     { key: 'horses', label: 'Numero Cavalli (4-6)', kind: 'number', def: 6, min: 4, max: 6 },
     { key: 'names', label: 'Nomi dei cavalli', kind: 'list', def: ['Fulmine', 'Tempesta', 'Saetta', 'Cometa', 'Uragano', 'Furia'], hint: 'Uno per riga' },
@@ -434,6 +508,6 @@ export const MINI_CONFIG: Record<PluginType, MiniField[]> = {
   ],
 };
 
-export function miniDefaults(t: PluginType): Record<string, unknown> {
-  return Object.fromEntries(MINI_CONFIG[t].map((f) => [f.key, Array.isArray(f.def) ? [...f.def] : f.def]));
+export function miniDefaults(t: QuestionType): Record<string, unknown> {
+  return Object.fromEntries((MINI_CONFIG[t] ?? []).map((f) => [f.key, Array.isArray(f.def) ? [...f.def] : f.def]));
 }

@@ -6,6 +6,13 @@ import { Cups } from './cups';
 import { Wheel } from './wheel';
 import { Rope } from './rope';
 import { Chrono } from './chrono';
+import { Simon } from './simon';
+import { Marbles } from './marbles';
+import { Auction } from './auction';
+import { CardGame } from './cards';
+import { Duel } from './duel';
+import { Rating } from './rating';
+import { Clock, Website } from './screens';
 
 export function createMiniGame(type: PluginType, ctx: MiniCtx): MiniGame {
   switch (type) {
@@ -15,6 +22,14 @@ export function createMiniGame(type: PluginType, ctx: MiniCtx): MiniGame {
     case 'wheel': return new Wheel(ctx);
     case 'rope': return new Rope(ctx);
     case 'chrono': return new Chrono(ctx);
+    case 'simon': return new Simon(ctx);
+    case 'marbles': return new Marbles(ctx);
+    case 'auction': return new Auction(ctx);
+    case 'cards': return new CardGame(ctx);
+    case 'duel': return new Duel(ctx);
+    case 'rating': return new Rating(ctx);
+    case 'clock': return new Clock(ctx);
+    case 'website': return new Website(ctx);
   }
 }
 

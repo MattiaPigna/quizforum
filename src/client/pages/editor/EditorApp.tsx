@@ -16,6 +16,7 @@ const TYPE_ICON: Record<QuestionType, string> = {
   choice: '🔤', truefalse: '✔️', fastest: '⚡', buzzer: '🔴', closest: '🎯',
   tap: '👆', reaction: '⏱️', rps: '✊', draw: '🎲', info: '🪧', scores: '🏆',
   horse: '🐎', penalty: '⚽', cups: '🥤', wheel: '🎡', rope: '🪢', chrono: '⏲️',
+  simon: '🚦', marbles: '🔮', auction: '🔨', cards: '🃏', duel: '🤠', rating: '🎤', clock: '⏰', website: '🌐',
 };
 
 function newQuestion(type: QuestionType = 'choice'): Question {
@@ -793,8 +794,9 @@ function PropRow({ p, q, onChange, onImage }: { p: PropDef; q: Question; onChang
 
 /** proprietà del Modulo Gioco generate dallo schema MINI_CONFIG */
 function miniProps(q: Question): PropDef[] {
-  if (!PLUGIN_TYPES.includes(q.type as PluginType)) return [];
-  return MINI_CONFIG[q.type as PluginType].map((f: MiniField): PropDef => {
+  const fields = MINI_CONFIG[q.type];
+  if (!fields) return [];
+  return fields.map((f: MiniField): PropDef => {
     const get = (x: Question) => (x.mini ?? {})[f.key] ?? f.def;
     const set = (x: Question, v: unknown) => { x.mini = { ...(x.mini ?? {}), [f.key]: v }; };
     switch (f.kind) {
