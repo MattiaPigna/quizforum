@@ -39,9 +39,17 @@ function alreadyRunning(): Promise<boolean> {
   });
 }
 
+const headless = process.argv.includes('--headless');
+
 async function main() {
   process.title = 'ForumQuiz';
   fs.mkdirSync(dataDir, { recursive: true });
+
+  // avviato dall'app Windows: solo il server, niente finestre del browser
+  if (headless) {
+    await startServer({ port: PORT, dataDir, staticDir });
+    return;
+  }
 
   if (await alreadyRunning()) {
     const key = fs.readFileSync(path.join(dataDir, 'host.key'), 'utf8').trim();
