@@ -5,6 +5,7 @@ import type { Question, QuestionType, Quiz, Settings } from '../../../shared/typ
 import { DEFAULT_SETTINGS, TIMED_TYPES, TYPE_INFO, PLUGIN_TYPES, MINI_CONFIG, miniDefaults, type PluginType, type MiniField } from '../../../shared/types';
 import { hostApi, getHostKey, hostUrl } from '../../lib/host';
 import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
+import { readSheet, rowsToQuestions, templateCsv } from '../../lib/sheet';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 let defaults = { time: DEFAULT_SETTINGS.defaultTime, points: DEFAULT_SETTINGS.defaultPoints };
@@ -264,6 +265,41 @@ function Studio({ initial, onClose }: { initial: Quiz; onClose: () => void }) {
     }
   };
 
+  const importExcel = async () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.xlsx,.csv,text/csv';
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      try {
+        const rows = await readSheet(f);
+        const { questions, skipped } = rowsToQuestions(rows, defaults);
+        if (!questions.length) {
+          alert('Nessuna domanda trovata.' + (skipped.length ? '\n\n' + skipped.slice(0, 10).join('\n') : ''));
+          return;
+        }
+        const at = quiz.questions.length ? sel + 1 : 0;
+        update((d) => { d.questions.splice(at, 0, ...questions); });
+        setSel(at);
+        setStatus(`Importate ${questions.length} diapositive`);
+        if (skipped.length) alert(`Importate ${questions.length} diapositive. Righe saltate:\n\n` + skipped.slice(0, 15).join('\n'));
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Errore di lettura del file');
+      }
+    };
+    input.click();
+  };
+
+  const downloadTemplate = () => {
+    const blob = new Blob([templateCsv()], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ForumQuiz-modello-domande.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+
   // scorciatoie da tastiera
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -358,6 +394,10 @@ function Studio({ initial, onClose }: { initial: Quiz; onClose: () => void }) {
                     if (points != null && ['choice', 'truefalse', 'closest'].includes(x.type)) x.points = points;
                   }
                 })} />
+              </Group>
+              <Group label="Excel">
+                <Big icon="📥" label="Importa da Excel" title="Aggiunge le domande da un file .xlsx o .csv" onClick={importExcel} />
+                <Big icon="📄" label="Scarica modello" title="Modello da compilare con Excel" onClick={downloadTemplate} />
               </Group>
               <Group label="File">
                 <Big icon="💾" label="Salva" onClick={save} />

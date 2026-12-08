@@ -6,7 +6,7 @@
 // La risposta giusta NON arriva ai telefoni finché la regia non preme "Rivela".
 import crypto from 'node:crypto';
 import type {
-  BuzzEntry, HostState, MiniHost, MiniPlayer, Phase, PlayerPublic, PlayerState, Question, QuestionPublic, Quiz,
+  BuzzEntry, GridStatus, HostState, TeamPublic, MiniHost, MiniPlayer, Phase, PlayerPublic, PlayerState, Question, QuestionPublic, Quiz,
   RevealInfo, RpsMove,
 } from '../src/shared/types';
 import { SCORED_TYPES, PLUGIN_TYPES, type PluginType } from '../src/shared/types';
@@ -14,6 +14,7 @@ import { createMiniGame, type MiniCtx, type MiniGame } from './minigames';
 import type { Store, Profile } from './store';
 
 interface PlayerRt {
+  team?: number;
   id: string;
   nickname: string;
   color: string;
@@ -74,6 +75,36 @@ export class Game {
   draw = { winnerId: undefined as string | undefined, names: [] as string[], winnerIds: [] as string[], labels: [] as string[] };
   /** elementi già estratti in questa partita (Randomizer: "escludi estratti in precedenza") */
   private drawn = new Set<string>();
+  /** squadra scelta dal giocatore */
+  setTeam(playerId: string, team: number) {
+    const s = this.settings;
+    if (!s.teamsEnabled) throw new Error('Le squadre non sono attive.');
+    const p = this.players.get(playerId);
+    if (!p) throw new Error('Non sei in partita.');
+    if (!Number.isInteger(team) || team < 0 || team >= s.teamNames.length) throw new Error('Squadra non valida.');
+    if (p.team != null && !['idle', 'lobby'].includes(this.phase)) throw new Error('Le squadre sono bloccate durante il quiz.');
+    p.team = team;
+    this.changed();
+  }
+
+  private teamsBoard(): TeamPublic[] | undefined {
+    const s = this.settings;
+    if (!s.teamsEnabled) return undefined;
+    const rows = s.teamNames.map((name, index) => {
+      const members = [...this.players.values()].filter((p) => p.team === index);
+      const sum = members.reduce((a, p) => a + p.score, 0);
+      const score = s.teamScoring === 'sum' ? sum : members.length ? Math.round(sum / members.length) : 0;
+      return { index, name, score, members: members.length, rank: 0 };
+    });
+    [...rows].sort((a, b) => b.score - a.score).forEach((r, i, arr) => { r.rank = i > 0 && arr[i - 1].score === r.score ? arr[i - 1].rank : i + 1; });
+    return rows;
+  }
+
+  /** schermata sovrapposta comandata dalla regia */
+  private overlay: 'scores' | 'grid' | 'lucky' | null = null;
+  private lucky?: { nickname: string; color: string };
+  /** punteggi prima dell'ultima rivelazione (per "Annulla ultima domanda") */
+  private undoSnap?: { qIndex: number; players: Map<string, { score: number; streak: number; correctCount: number }> };
   /** Modulo Gioco attivo (corsa, rigori, ruota...) */
   plugin?: MiniGame;
   private pluginTimers: NodeJS.Timeout[] = [];
@@ -100,6 +131,11 @@ export class Game {
 
   private get settings() {
     return this.store.settings;
+  }
+
+  /** impostazioni senza segreti: il token del tunnel resta solo in regia; la password Wi-Fi solo sul maxischermo */
+  private publicSettings(forShow: boolean) {
+    return { ...this.settings, tunnelToken: '', wifiPassword: forShow ? this.settings.wifiPassword : '' };
   }
 
   // ---------- gestione partita ----------
@@ -224,6 +260,7 @@ export class Game {
 
   private startItem(i: number) {
     this.clearTimers();
+    if (this.overlay !== 'scores') this.overlay = null;
     // chi ha fatto punti nell'ultima diapositiva (per la Ruota della Fortuna)
     const scorers = [...this.answers.entries()].filter(([, a]) => a.points > 0).sort((x, y) => x[1].ms - y[1].ms).map(([id]) => id);
     const winners = this.reveal?.winners.filter((w) => w.points > 0).map((w) => w.id) ?? [];
@@ -458,6 +495,7 @@ export class Game {
     if (!q || !cur) throw new Error('Nessun giocatore di turno.');
     const p = this.players.get(cur.id);
     this.judging = false;
+    if (!this.undoSnap || this.undoSnap.qIndex !== this.qIndex) this.saveUndo();
     if (correct) {
       cur.status = 'correct';
       if (p) {
@@ -518,6 +556,7 @@ export class Game {
     this.clearTimers();
     this.paused = false;
     this.judging = false;
+    this.saveUndo();
     const opts = this.optionsOf(q);
     const distribution: number[] = new Array(opts.length).fill(0);
     const winners: RevealInfo['winners'] = [];
@@ -705,6 +744,67 @@ export class Game {
     this.changed();
   }
 
+  private saveUndo() {
+    // per il buzzer i punti si assegnano durante il giudizio: si salva una volta per domanda
+    if (this.undoSnap?.qIndex === this.qIndex && this.q?.type === 'buzzer') return;
+    this.undoSnap = {
+      qIndex: this.qIndex,
+      players: new Map([...this.players.values()].map((p) => [p.id, { score: p.score, streak: p.streak, correctCount: p.correctCount }])),
+    };
+  }
+
+  /** Annulla ultima domanda: riporta i punteggi a prima della rivelazione */
+  undoLast() {
+    const snap = this.undoSnap;
+    if (!snap) throw new Error('Niente da annullare.');
+    if (this.plugin?.busy?.()) throw new Error("Attendi la fine dell'animazione.");
+    this.clearTimers();
+    for (const p of this.players.values()) {
+      const s = snap.players.get(p.id);
+      if (s) Object.assign(p, s);
+    }
+    this.undoSnap = undefined;
+    this.computeRanks();
+    this.snapshot();
+    this.phase = 'leaderboard';
+    this.reveal = undefined;
+    this.changed();
+  }
+
+  setOverlay(kind: 'scores' | 'grid' | 'lucky' | null) {
+    this.overlay = this.overlay === kind ? null : kind;
+    if (this.overlay === 'lucky') {
+      const pool = [...this.players.values()].filter((p) => p.online);
+      if (!pool.length) { this.overlay = null; throw new Error('Nessun giocatore collegato.'); }
+      const w = pool[crypto.randomInt(pool.length)];
+      this.lucky = { nickname: w.nickname, color: w.color };
+    }
+    this.changed(true);
+  }
+
+  private overlayState(): HostState['overlay'] {
+    if (this.overlay === 'scores') return { kind: 'scores' };
+    if (this.overlay === 'lucky') {
+      return { kind: 'lucky', winner: this.lucky, names: [...this.players.values()].filter((p) => p.online).map((p) => p.nickname).slice(0, 40) };
+    }
+    if (this.overlay === 'grid') {
+      const revealed = this.phase === 'reveal' || this.phase === 'leaderboard';
+      const all = [...this.players.values()].sort((a, b) => a.nickname.localeCompare(b.nickname));
+      const cells = all.slice(0, 240).map((p) => {
+        let answered = this.answers.has(p.id) || this.buzzQueue.some((b) => b.id === p.id);
+        if (this.plugin) answered = this.plugin.answered(p.id);
+        let status: GridStatus = answered ? 'answered' : 'waiting';
+        if (revealed) {
+          const r = this.plugin ? this.plugin.result(p.id) : this.answers.get(p.id) ? { correct: this.answers.get(p.id)!.correct } : null;
+          status = !r || r.correct === null ? 'none' : r.correct ? 'correct' : 'wrong';
+        }
+        return { nickname: p.nickname, color: p.color, status };
+      });
+      return { kind: 'grid', cells, total: all.length };
+    }
+    return undefined;
+  }
+
   /** contesto passato ai Moduli Gioco */
   private makeCtx(q: Question): MiniCtx {
     const info = (p: PlayerRt) => ({ id: p.id, nickname: p.nickname, color: p.color, score: p.score, rank: p.rank, online: p.online });
@@ -806,11 +906,12 @@ export class Game {
       quizTitle: this.quiz.title,
       startedAt: this.startedAt,
       endedAt: Date.now(),
-      players: ranked.map((p) => ({ profileId: p.id, nickname: p.nickname, score: p.score, rank: p.rank, correctCount: p.correctCount })),
+      players: ranked.map((p) => ({ profileId: p.id, nickname: p.nickname, score: p.score, rank: p.rank, correctCount: p.correctCount, team: p.team != null ? this.settings.teamNames[p.team] : undefined })),
       synced: false,
     });
     this.store.save('results', true);
     this.store.saveSnapshot(null);
+    this.store.backup('fine-partita');
     this.changed();
   }
 
@@ -899,7 +1000,7 @@ export class Game {
   // ---------- proiezioni dello stato ----------
 
   private pub(p: PlayerRt): PlayerPublic {
-    return { id: p.id, nickname: p.nickname, color: p.color, score: p.score, online: p.online, rank: p.rank, prevRank: p.prevRank, streak: p.streak };
+    return { id: p.id, nickname: p.nickname, color: p.color, score: p.score, online: p.online, rank: p.rank, prevRank: p.prevRank, streak: p.streak, team: p.team };
   }
 
   private questionPublic(): QuestionPublic | undefined {
@@ -969,7 +1070,7 @@ export class Game {
       phase: this.phase,
       quizId: this.quiz?.id,
       quizTitle: this.quiz?.title,
-      settings: this.settings,
+      settings: full ? this.settings : this.publicSettings(true),
       joinUrl: this.joinUrl(),
       ...this.netInfo(),
       question: this.questionPublic(),
@@ -987,6 +1088,9 @@ export class Game {
       mini: this.phase === 'lobby' ? undefined : this.miniHost(),
       leaderboard: full ? board : board.slice(0, showSize),
       hasNext: this.hasNext(),
+      overlay: this.overlayState(),
+      teams: this.teamsBoard(),
+      canUndo: !!this.undoSnap && this.undoSnap.qIndex === this.qIndex && (this.phase === 'reveal' || this.phase === 'leaderboard'),
     };
   }
 
@@ -1031,7 +1135,7 @@ export class Game {
     if (q?.type === 'reaction') answered = this.reaction.results.has(id);
     return {
       phase: this.phase,
-      settings: this.settings,
+      settings: this.publicSettings(false),
       me: this.pub(p),
       playerCount: this.players.size,
       question: this.questionPublic(),
@@ -1051,6 +1155,7 @@ export class Game {
         : undefined,
       reveal: showResult ? this.reveal : undefined,
       mini: this.miniPlayer(id),
+      teams: this.teamsBoard(),
     };
   }
 }

@@ -196,6 +196,7 @@ function GameScreen({ me, onLogout }: { me: Me; onLogout: () => void }) {
         <div className="flex items-center gap-2 overflow-hidden">
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${status === 'open' ? 'bg-correct' : 'bg-wrong animate-pulse'}`} />
           <span className="truncate font-bold">{me.nickname}</span>
+          {state?.settings.teamsEnabled && state.me.team != null && <span className="truncate text-xs text-muted">· {state.settings.teamNames[state.me.team]}</span>}
         </div>
         <div className="flex items-center gap-3">
           {state && state.phase !== 'idle' && state.phase !== 'lobby' && (
@@ -214,6 +215,8 @@ function GameScreen({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <main className="flex flex-1 flex-col p-4">
         {!state ? (
           <Center><p className="text-muted">Connessione…</p></Center>
+        ) : state.settings.teamsEnabled && state.me.team == null ? (
+          <TeamPicker state={state} send={sendRaw} />
         ) : state.phase === 'idle' || state.phase === 'lobby' ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
             <div className="anim-pop font-display text-3xl">Sei dentro! 🎉</div>
@@ -221,6 +224,9 @@ function GameScreen({ me, onLogout }: { me: Me; onLogout: () => void }) {
               {state.phase === 'idle' ? 'Aspetta che il presentatore avvii il quiz.' : 'Il quiz sta per iniziare. Guarda il maxischermo!'}
             </p>
             <p className="text-sm text-muted">{state.playerCount} giocatori in sala</p>
+            {state.settings.teamsEnabled && state.me.team != null && (
+              <p className="rounded-full bg-surface px-4 py-1">Squadra: <b className="text-accent">{state.settings.teamNames[state.me.team]}</b></p>
+            )}
             <button className="btn mt-8 text-sm" onClick={logout}>Esci</button>
           </div>
         ) : state.phase === 'intro' && q?.type === 'info' ? (
@@ -555,6 +561,26 @@ function RpsPad({ state, answered, onAnswer, error }: { state: PlayerState; answ
         </div>
       )}
       {error && <p className="mt-3 rounded-lg bg-wrong/20 p-2 text-center text-sm text-wrong">{error}</p>}
+    </div>
+  );
+}
+
+/** scelta della squadra / del tavolo */
+function TeamPicker({ state, send }: { state: PlayerState; send: ReturnType<typeof useGameSocket>['send'] }) {
+  const [err, setErr] = useState('');
+  return (
+    <div className="flex flex-1 flex-col gap-3">
+      <p className="text-center font-display text-2xl">Scegli la tua squadra</p>
+      {state.settings.teamNames.map((n, i) => {
+        const t = state.teams?.find((x) => x.index === i);
+        return (
+          <button key={i} className="flex items-center justify-between rounded-2xl p-4 text-lg font-bold text-white active:scale-95" style={{ background: `var(--fq-a${i % 6})` }}
+            onClick={async () => { const r = await send({ t: 'team', team: i }); if (!r.ok) setErr(r.error ?? 'Errore'); }}>
+            <span>{n}</span><span className="text-sm opacity-80">{t?.members ?? 0} giocatori</span>
+          </button>
+        );
+      })}
+      {err && <p className="rounded-lg bg-wrong/20 p-2 text-center text-sm text-wrong">{err}</p>}
     </div>
   );
 }

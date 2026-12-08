@@ -1,12 +1,13 @@
 // Maxischermo (proiettore): quello che vede il pubblico.
-import { useCallback, useState } from 'react';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostState, ServerMessage } from '../../../shared/types';
 import { RPS_EMOJI, RPS_LABEL } from '../../../shared/types';
 import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
 import { PluginShow } from '../../components/MiniPlugins';
 import { PLUGIN_TYPES, type PluginType } from '../../../shared/types';
 import { useCountdown } from '../../lib/theme';
+import { sfx, startMusic, stopMusic, setVolume, unlockAudio, audioBlocked } from '../../lib/sound';
+import { serverNow } from '../../lib/socket';
 import { useGameSocket } from '../../lib/socket';
 import { getHostKey } from '../../lib/host';
 import { answerColor, ANSWER_SHAPES } from '../../lib/theme';
@@ -19,6 +20,12 @@ export function ShowApp() {
     if (m.t === 'host_state') setState(m.state);
   }, []);
   const { status } = useGameSocket(`role=show&key=${encodeURIComponent(key)}`, onMessage);
+  useShowSounds(state);
+  const [needClick, setNeedClick] = useState(false);
+  useEffect(() => {
+    const id = window.setInterval(() => setNeedClick(audioBlocked()), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   if (status === 'unauthorized') {
     return <div className="flex h-full items-center justify-center text-2xl">Chiave regia non valida: apri il maxischermo dalla regia.</div>;
@@ -26,7 +33,13 @@ export function ShowApp() {
   return (
     <div className="stage-bg relative flex h-full flex-col overflow-hidden" onDoubleClick={() => document.documentElement.requestFullscreen?.()}>
       {state ? <ShowStage s={state} /> : <div className="m-auto text-2xl text-muted">Connessione…</div>}
+      {state?.overlay && <OverlayView s={state} />}
       {status !== 'open' && <div className="absolute right-4 top-4 rounded-lg bg-wrong px-3 py-1 text-sm font-bold">Riconnessione…</div>}
+      {needClick && state?.settings.soundEnabled && (
+        <button className="absolute bottom-4 left-4 rounded-lg bg-accent px-3 py-1 text-sm font-bold" onClick={() => { unlockAudio(); setNeedClick(false); }}>
+          🔊 Clicca per attivare l'audio
+        </button>
+      )}
     </div>
   );
 }
@@ -242,9 +255,48 @@ function BuzzQueue({ s }: { s: HostState }) {
   );
 }
 
+function TeamBoard({ s, big = false }: { s: HostState; big?: boolean }) {
+  const teams = [...(s.teams ?? [])].sort((a, b) => a.rank - b.rank);
+  const max = Math.max(1, ...teams.map((t) => t.score));
+  return (
+    <div className="flex flex-col gap-[0.8vw]">
+      <h2 className="text-center font-display text-[2.2vw]">Squadre <span className="text-[1.2vw] text-muted">({s.settings.teamScoring === 'sum' ? 'somma' : 'media'} punti)</span></h2>
+      {teams.map((t, i) => (
+        <div key={t.index} className="anim-up relative overflow-hidden rounded-2xl bg-surface px-[1.2vw] py-[0.8vw]" style={{ animationDelay: `${i * 0.08}s` }}>
+          <div className="absolute inset-y-0 left-0 opacity-30 transition-[width] duration-700" style={{ width: `${(t.score / max) * 100}%`, background: `var(--fq-a${t.index % 6})` }} />
+          <div className="relative flex items-center gap-[1vw]" style={{ fontSize: big ? '2.2vw' : '1.7vw' }}>
+            <span className="w-[2.5vw] font-display">{t.rank}</span>
+            <b className="flex-1 truncate">{t.name}</b>
+            <span className="text-[0.7em] text-muted">{t.members} gioc.</span>
+            <span className="font-display tabular-nums">{t.score}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Leaderboard({ s }: { s: HostState }) {
+  if (s.teams) {
+    return (
+      <div className="grid h-full w-full grid-cols-2 gap-[3vw] p-[2.5vw]">
+        <div className="min-h-0"><LeaderboardList s={s} /></div>
+        <div className="flex flex-col justify-center"><TeamBoard s={s} /></div>
+        <JoinFooter s={s} />
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex h-full w-full max-w-[70vw] flex-col p-[2.5vw]">
+      <LeaderboardList s={s} />
+      <JoinFooter s={s} />
+    </div>
+  );
+}
+
+function LeaderboardList({ s }: { s: HostState }) {
+  return (
+    <div className="flex flex-col">
       <h1 className="mb-[2vw] text-center font-display text-[3.5vw] text-accent">Classifica</h1>
       <div className="flex flex-col gap-[0.7vw]">
         {s.leaderboard.slice(0, 10).map((p, i) => (
@@ -262,13 +314,13 @@ function Leaderboard({ s }: { s: HostState }) {
           </div>
         ))}
       </div>
-      <JoinFooter s={s} />
     </div>
   );
 }
 
 function Podium({ s }: { s: HostState }) {
   const [first, second, third] = s.leaderboard;
+  const bestTeam = s.teams ? [...s.teams].sort((a, b) => a.rank - b.rank)[0] : undefined;
   const step = (p: typeof first | undefined, place: number, height: string, delay: number) => (
     <div className="flex w-[18vw] flex-col items-center justify-end" style={{ animationDelay: `${delay}s` }}>
       {p && (
@@ -289,6 +341,7 @@ function Podium({ s }: { s: HostState }) {
   return (
     <div className="flex h-full flex-col items-center p-[2.5vw]">
       <h1 className="anim-pop font-display text-[4vw] text-accent">Classifica finale</h1>
+      {bestTeam && <div className="anim-up mt-[0.5vw] rounded-full bg-surface px-[2vw] py-[0.4vw] text-[1.8vw]" style={{ animationDelay: '1.8s' }}>🏆 Squadra vincitrice: <b className="text-accent">{bestTeam.name}</b> · {bestTeam.score}</div>}
       <div className="flex flex-1 items-end gap-[1.5vw]">
         {step(second, 2, '22vh', 0.6)}
         {step(first, 1, '32vh', 1.2)}
@@ -465,6 +518,116 @@ function DrawView({ s }: { s: HostState }) {
         </>
       ) : (
         <div className="rounded-3xl bg-surface px-[5vw] py-[3vw] font-display text-[5vw]">{names[i % names.length]}</div>
+      )}
+    </div>
+  );
+}
+
+/** effetti sonori e musica in base a ciò che succede nel gioco */
+function useShowSounds(s: HostState | null) {
+  const prev = useRef<{ phase?: string; q?: number; buzz: number; players: number; sec?: number }>({ buzz: 0, players: 0 });
+  const enabled = !!s?.settings.soundEnabled;
+  const music = !!s?.settings.musicEnabled;
+  useEffect(() => { if (s) setVolume(s.settings.volume / 100); }, [s?.settings.volume]);
+
+  // eventi di fase
+  useEffect(() => {
+    if (!s) return;
+    const p = prev.current;
+    const qIdx = s.question?.index;
+    const changed = p.phase !== s.phase || p.q !== qIdx;
+    if (changed && enabled) {
+      const t = s.question?.type;
+      if (s.phase === 'intro') sfx.intro();
+      else if (s.phase === 'question' && p.phase === 'intro') sfx.open();
+      else if (s.phase === 'closed') sfx.gong();
+      else if (s.phase === 'reveal') {
+        sfx.reveal();
+        if (t && ['choice', 'truefalse', 'fastest', 'closest'].includes(t)) setTimeout(() => sfx.correct(), 900);
+      } else if (s.phase === 'leaderboard') sfx.swoosh();
+      else if (s.phase === 'final') sfx.fanfare();
+    }
+    // buzzer premuto
+    if (enabled && s.buzzQueue.length > p.buzz) sfx.buzz();
+    // nuovo giocatore in sala
+    if (enabled && s.phase === 'lobby' && s.playerCount > p.players) sfx.join();
+    // musica d'attesa
+    const wantMusic = music && (s.phase === 'lobby' || s.phase === 'leaderboard' || s.phase === 'idle');
+    if (wantMusic) startMusic();
+    else stopMusic();
+    prev.current = { ...p, phase: s.phase, q: qIdx, buzz: s.buzzQueue.length, players: s.playerCount };
+  }, [s, enabled, music]);
+
+  // tic-tac del timer
+  useEffect(() => {
+    if (!s || !enabled || s.phase !== 'question' || !s.endsAt || s.paused || s.question?.hideCountdown) return;
+    const id = window.setInterval(() => {
+      const left = Math.ceil((s.endsAt! - serverNow()) / 1000);
+      if (left === prev.current.sec || left <= 0) return;
+      prev.current.sec = left;
+      if (left <= 5) sfx.tickUrgent();
+      else sfx.tick();
+    }, 100);
+    return () => clearInterval(id);
+  }, [s?.phase, s?.endsAt, s?.paused, enabled]);
+
+  useEffect(() => () => stopMusic(), []);
+}
+
+/** schermate sovrapposte comandate dalla regia: punteggi, griglia risposte, lucky winner */
+function OverlayView({ s }: { s: HostState }) {
+  const o = s.overlay!;
+  return (
+    <div className="anim-pop absolute inset-0 z-40 flex flex-col bg-[var(--fq-bg)]/95 backdrop-blur">
+      {o.kind === 'scores' && <Leaderboard s={s} />}
+      {o.kind === 'grid' && (
+        <div className="flex h-full flex-col p-[2vw]">
+          <h1 className="mb-[1.5vw] text-center font-display text-[3vw] text-accent">Le vostre risposte</h1>
+          <div className="grid flex-1 content-start gap-[0.6vw]" style={{ gridTemplateColumns: `repeat(${o.cells.length > 60 ? 10 : o.cells.length > 24 ? 8 : 6}, minmax(0,1fr))` }}>
+            {o.cells.map((c, i) => {
+              const bg = { correct: 'var(--fq-correct)', wrong: 'var(--fq-wrong)', none: 'rgba(255,255,255,.08)', answered: 'var(--fq-a1)', waiting: 'rgba(255,255,255,.08)' }[c.status];
+              return (
+                <div key={i} className="truncate rounded-lg px-[0.6vw] py-[0.5vw] text-center font-bold text-white" style={{ background: bg, fontSize: o.cells.length > 60 ? '0.9vw' : '1.3vw' }}>
+                  {c.status === 'correct' ? '✓ ' : c.status === 'wrong' ? '✗ ' : ''}{c.nickname}
+                </div>
+              );
+            })}
+          </div>
+          {o.total > o.cells.length && <p className="mt-2 text-center text-muted">+{o.total - o.cells.length} altri</p>}
+        </div>
+      )}
+      {o.kind === 'lucky' && <LuckyView o={o} />}
+    </div>
+  );
+}
+
+function LuckyView({ o }: { o: Extract<NonNullable<HostState['overlay']>, { kind: 'lucky' }> }) {
+  const [spinning, setSpinning] = useState(true);
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    setSpinning(true);
+    let delay = 50;
+    let t: number;
+    const tick = () => {
+      setI((x) => x + 1);
+      delay *= 1.12;
+      if (delay > 420) { setSpinning(false); return; }
+      t = window.setTimeout(tick, delay);
+    };
+    t = window.setTimeout(tick, delay);
+    return () => clearTimeout(t);
+  }, [o.winner?.nickname]);
+  const names = o.names.length ? o.names : ['…'];
+  return (
+    <div className="m-auto flex flex-col items-center gap-[2vw] text-center">
+      <div className="font-display text-[3vw] text-accent">🍀 Lucky winner</div>
+      {spinning || !o.winner ? (
+        <div className="rounded-3xl bg-surface px-[5vw] py-[3vw] font-display text-[5vw]">{names[i % names.length]}</div>
+      ) : (
+        <>
+          <div className="anim-pop"><Avatar name={o.winner.nickname} color={o.winner.color} size={170} /></div>
+          <div className="anim-pop font-display text-[6vw]">{o.winner.nickname}</div>
+        </>
       )}
     </div>
   );

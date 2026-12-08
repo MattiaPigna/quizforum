@@ -45,14 +45,20 @@ function sanitizeSettings(raw: Settings): Settings {
     const def = DEFAULT_SETTINGS[k];
     const v = raw[k];
     if (typeof def === 'boolean') (out as any)[k] = typeof v === 'boolean' ? v : def;
-    else if (typeof def === 'string') (out as any)[k] = typeof v === 'string' ? v.slice(0, 120) : def;
+    else if (typeof def === 'string') (out as any)[k] = typeof v === 'string' ? v.trim().slice(0, k === 'tunnelToken' ? 2000 : 120) : def;
   }
+  out.teamNames = Array.isArray(raw.teamNames)
+    ? raw.teamNames.map((n) => String(n).trim().slice(0, 30)).filter(Boolean).slice(0, 30)
+    : DEFAULT_SETTINGS.teamNames;
+  if (out.teamNames.length < 2) out.teamNames = DEFAULT_SETTINGS.teamNames;
+  out.teamScoring = raw.teamScoring === 'sum' ? 'sum' : 'avg';
   out.introSeconds = clamp(raw.introSeconds, 0, 30, DEFAULT_SETTINGS.introSeconds);
   out.leaderboardSize = clamp(raw.leaderboardSize, 3, 30, DEFAULT_SETTINGS.leaderboardSize);
   out.speedBonusMinPct = clamp(raw.speedBonusMinPct, 0, 100, DEFAULT_SETTINGS.speedBonusMinPct);
   out.streakBonusPct = clamp(raw.streakBonusPct, 0, 100, DEFAULT_SETTINGS.streakBonusPct);
   out.streakBonusMaxPct = clamp(raw.streakBonusMaxPct, 0, 500, DEFAULT_SETTINGS.streakBonusMaxPct);
   out.defaultTime = clamp(raw.defaultTime, 5, 300, DEFAULT_SETTINGS.defaultTime);
+  out.volume = clamp(raw.volume, 0, 100, DEFAULT_SETTINGS.volume);
   out.defaultPoints = clamp(raw.defaultPoints, 0, 100000, DEFAULT_SETTINGS.defaultPoints);
   return out;
 }
@@ -99,6 +105,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
 
   const game = new Game(store, joinUrl, netInfo);
+
+  // backup: all'avvio, ogni 15 minuti e a fine partita
+  store.backup('avvio');
+  setInterval(() => store.backup(), 15 * 60_000).unref();
   const conns = new Set<Conn>();
 
   // ---------- broadcast raggruppato ----------
@@ -170,10 +180,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const regHits = new Map<string, number[]>();
   const clientIp = (req: express.Request) => String(req.get('cf-connecting-ip') || req.get('x-forwarded-for')?.split(',')[0] || req.socket.remoteAddress || '');
   app.post('/api/register', (req, res, next) => {
+    // solo per chi arriva da internet (tunnel): in rete locale nessun limite.
+    // Limite alto perché con i giga molti telefoni condividono lo stesso indirizzo dell'operatore.
+    if (!req.get('cf-connecting-ip')) return next();
     const ip = clientIp(req);
     const now = Date.now();
     const hits = (regHits.get(ip) ?? []).filter((t) => now - t < 60_000);
-    if (hits.length >= 15) return void res.status(429).json({ error: 'Troppe registrazioni, riprova tra un minuto.' });
+    if (hits.length >= 120) return void res.status(429).json({ error: 'Troppe registrazioni, riprova tra un minuto.' });
     hits.push(now);
     regHits.set(ip, hits);
     next();
@@ -253,8 +266,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     store.settings = s;
     store.save('settings');
     if (tunnel) {
-      if (s.internetAccess) tunnel.start();
-      else tunnel.stop();
+      // riavvia se cambiano i dati del tunnel personale
+      if (!s.internetAccess) tunnel.stop();
+      else {
+        tunnel.stop();
+        tunnel.start();
+      }
     }
     game.onChange();
     return s;
@@ -355,6 +372,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           else if (msg.t === 'tap') game.tap(conn.profileId, msg.qIndex, msg.count);
           else if (msg.t === 'react') game.react(conn.profileId, msg.qIndex, msg.reactionMs);
           else if (msg.t === 'mini') game.miniInput(conn.profileId, msg.qIndex, msg.action, msg.value);
+          else if (msg.t === 'team') game.setTeam(conn.profileId, msg.team);
           else throw new Error('Comando non permesso.');
         } else if (conn.role === 'regia' && msg.t === 'cmd') {
           handleCommand(msg);
@@ -391,6 +409,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       case 'reveal': return game.doReveal();
       case 'goto': return game.goto(Number(m.index));
       case 'mini': return game.miniHostAction(String(m.action), m.value);
+      case 'overlay': return game.setOverlay(m.kind ?? null);
+      case 'undo': return game.undoLast();
       case 'judge_buzz': return game.judgeBuzz(m.correct);
       case 'adjust_score': return game.adjustScore(m.playerId, m.delta);
       case 'kick': return game.kick(m.playerId);
@@ -414,7 +434,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     tryListen(opts.port, 10);
   });
 
-  tunnel = new Tunnel(port, () => game.onChange());
+  tunnel = new Tunnel(port, () => game.onChange(), () => ({ hostname: store.settings.tunnelHostname, token: store.settings.tunnelToken }));
   if (store.settings.internetAccess) tunnel.start();
 
   return {

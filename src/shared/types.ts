@@ -119,6 +119,9 @@ export interface Settings {
   joinHost: string;
   /** accesso dai giga del telefono tramite tunnel internet */
   internetAccess: boolean;
+  /** tunnel con dominio personale: indirizzo (es. quiz.miodominio.it) e token del tunnel Cloudflare */
+  tunnelHostname: string;
+  tunnelToken: string;
   // svolgimento
   introSeconds: number;
   /** quando tutti hanno risposto le risposte si chiudono (senza rivelare) */
@@ -138,6 +141,15 @@ export interface Settings {
   /** % in più per ogni risposta giusta consecutiva */
   streakBonusPct: number;
   streakBonusMaxPct: number;
+  // squadre
+  teamsEnabled: boolean;
+  teamNames: string[];
+  /** punteggio di squadra: somma o media dei punti dei membri */
+  teamScoring: string;
+  // audio (maxischermo)
+  soundEnabled: boolean;
+  musicEnabled: boolean;
+  volume: number;
   // valori predefiniti per le nuove domande
   defaultTime: number;
   defaultPoints: number;
@@ -149,6 +161,8 @@ export const DEFAULT_SETTINGS: Settings = {
   wifiPassword: '',
   joinHost: '',
   internetAccess: false,
+  tunnelHostname: '',
+  tunnelToken: '',
   introSeconds: 3,
   closeWhenAllAnswered: true,
   autoReveal: false,
@@ -161,6 +175,12 @@ export const DEFAULT_SETTINGS: Settings = {
   streakBonus: true,
   streakBonusPct: 10,
   streakBonusMaxPct: 50,
+  teamsEnabled: false,
+  teamNames: ['Squadra Rossa', 'Squadra Blu', 'Squadra Verde', 'Squadra Gialla'],
+  teamScoring: 'avg',
+  soundEnabled: true,
+  musicEnabled: true,
+  volume: 70,
   defaultTime: 20,
   defaultPoints: 1000,
 };
@@ -180,6 +200,15 @@ export interface PlayerPublic {
   rank: number;
   prevRank: number;
   streak: number;
+  team?: number;
+}
+
+export interface TeamPublic {
+  index: number;
+  name: string;
+  score: number;
+  members: number;
+  rank: number;
 }
 
 /** Domanda senza la soluzione (per telefoni e schermo durante la risposta) */
@@ -272,7 +301,18 @@ export interface HostState {
   mini?: MiniHost;
   leaderboard: PlayerPublic[];
   hasNext: boolean;
+  /** schermate sovrapposte comandate dalla regia (come il Director di QuizXpress) */
+  overlay?: Overlay;
+  teams?: TeamPublic[];
+  /** la regia può annullare i punti dell'ultima domanda */
+  canUndo: boolean;
 }
+
+export type GridStatus = 'correct' | 'wrong' | 'none' | 'answered' | 'waiting';
+export type Overlay =
+  | { kind: 'scores' }
+  | { kind: 'grid'; cells: { nickname: string; color: string; status: GridStatus }[]; total: number }
+  | { kind: 'lucky'; winner?: { nickname: string; color: string }; names: string[] };
 
 export interface MyResult {
   correct: boolean | null; // null = nessuna risposta / non valutata
@@ -298,6 +338,7 @@ export interface PlayerState {
   result?: MyResult;
   reveal?: RevealInfo;
   mini?: MiniPlayer;
+  teams?: TeamPublic[];
 }
 
 // ---- Protocollo WebSocket ----
@@ -316,7 +357,9 @@ export type HostCommand =
   | { cmd: 'kick'; playerId: string }
   | { cmd: 'end_game' }
   | { cmd: 'reset_game' }
-  | { cmd: 'mini'; action: string; value?: unknown };
+  | { cmd: 'mini'; action: string; value?: unknown }
+  | { cmd: 'overlay'; kind: 'scores' | 'grid' | 'lucky' | null }
+  | { cmd: 'undo' };
 
 export type ClientMessage =
   | { t: 'ping'; c: number }
@@ -325,6 +368,7 @@ export type ClientMessage =
   | { t: 'tap'; reqId: number; qIndex: number; count: number }
   | { t: 'react'; reqId: number; qIndex: number; reactionMs: number | null }
   | { t: 'mini'; reqId: number; qIndex: number; action: string; value?: unknown }
+  | { t: 'team'; reqId: number; team: number }
   | ({ t: 'cmd'; reqId: number } & HostCommand);
 
 export type ServerMessage =

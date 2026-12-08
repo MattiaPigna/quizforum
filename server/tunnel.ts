@@ -15,7 +15,11 @@ export class Tunnel {
   private retries = 0;
   private retryTimer?: NodeJS.Timeout;
 
-  constructor(private port: number, private onChange: () => void) {}
+  constructor(
+    private port: number,
+    private onChange: () => void,
+    private named: () => { hostname: string; token: string } = () => ({ hostname: '', token: '' }),
+  ) {}
 
   static findBinary(): string | null {
     const candidates = [
@@ -39,9 +43,15 @@ export class Tunnel {
     const bin = Tunnel.findBinary();
     if (!bin) return this.set('error', { error: 'cloudflared.exe non trovato nella cartella del programma.' });
     this.set('starting', { url: '', error: '' });
-    const p = spawn(bin, ['tunnel', '--no-autoupdate', '--url', `http://localhost:${this.port}`], { windowsHide: true });
+    const { hostname, token } = this.named();
+    const personal = !!(hostname && token);
+    // tunnel personale (dominio tuo, indirizzo fisso) oppure tunnel rapido con indirizzo casuale
+    const args = personal
+      ? ['tunnel', '--no-autoupdate', 'run', '--token', token]
+      : ['tunnel', '--no-autoupdate', '--url', `http://localhost:${this.port}`];
+    const p = spawn(bin, args, { windowsHide: true });
     this.proc = p;
-    let found = '';
+    let found = personal ? 'https://' + hostname.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : '';
     const onData = (buf: Buffer) => {
       const text = buf.toString();
       const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i.exec(text);

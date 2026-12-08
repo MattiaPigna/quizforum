@@ -56,6 +56,17 @@ export function RegiaApp() {
       }
       if (e.key.toLowerCase() === 'p' && state.phase === 'question') cmd({ cmd: state.paused ? 'resume' : 'pause' });
       if (e.key.toLowerCase() === 'r' && state.phase === 'closed') cmd({ cmd: 'reveal' });
+      const k = e.key.toLowerCase();
+      const buzzCur = state.buzzQueue.some((b) => b.status === 'current');
+      if (k === 'y' && buzzCur) cmd({ cmd: 'judge_buzz', correct: true });
+      if (k === 'n' && buzzCur) cmd({ cmd: 'judge_buzz', correct: false });
+      if (k === 's' && !e.ctrlKey) cmd({ cmd: 'overlay', kind: 'scores' });
+      if (k === 'a' && !e.ctrlKey) cmd({ cmd: 'overlay', kind: 'grid' });
+      if (k === 'l') cmd({ cmd: 'overlay', kind: 'lucky' });
+      if (k === 'escape' && state.overlay) cmd({ cmd: 'overlay', kind: null });
+      if ((k === '+' || k === '=') && state.phase === 'question') cmd({ cmd: 'add_time', seconds: 5 });
+      if (k === '-' && state.phase === 'question') cmd({ cmd: 'add_time', seconds: -5 });
+      if (k === 'z' && e.ctrlKey && state.canUndo && confirm('Annullare i punti dell\'ultima domanda?')) cmd({ cmd: 'undo' });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -86,6 +97,7 @@ export function RegiaApp() {
         <div className="grid flex-1 gap-5 p-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1fr)] lg:grid-cols-2">
           <div className="flex flex-col gap-5">
             <GamePanel state={state} quizzes={quizzes} quiz={quiz} cmd={cmd} />
+            <DirectorPanel state={state} cmd={cmd} />
             <JoinPanel
               state={state}
               cmdSettings={async (patch) => {
@@ -288,6 +300,34 @@ function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Q
   );
 }
 
+/** Comandi rapidi come nel Director di QuizXpress */
+function DirectorPanel({ state, cmd }: { state: HostState; cmd: (c: HostCommand) => void }) {
+  if (state.phase === 'idle') return null;
+  const ov = state.overlay?.kind;
+  const btn = (label: string, key: string, active: boolean, onClick: () => void, disabled = false) => (
+    <button className={`btn flex-col gap-0 py-2 text-sm ${active ? 'btn-accent' : ''}`} disabled={disabled} onClick={onClick}>
+      <span>{label}</span>
+      <span className="text-[10px] opacity-60">{key}</span>
+    </button>
+  );
+  return (
+    <Panel title="Comandi" right={ov ? <button className="btn text-xs" onClick={() => cmd({ cmd: 'overlay', kind: null })}>Chiudi schermata (Esc)</button> : undefined}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {btn('🏆 Punteggi', 'S', ov === 'scores', () => cmd({ cmd: 'overlay', kind: 'scores' }))}
+        {btn('▦ Griglia risposte', 'A', ov === 'grid', () => cmd({ cmd: 'overlay', kind: 'grid' }))}
+        {btn('🍀 Lucky winner', 'L', ov === 'lucky', () => cmd({ cmd: 'overlay', kind: 'lucky' }))}
+        {btn('↶ Annulla domanda', 'Ctrl+Z', false, () => confirm('Annullare i punti assegnati con l\'ultima domanda?') && cmd({ cmd: 'undo' }), !state.canUndo)}
+      </div>
+      {ov === 'lucky' && state.overlay?.kind === 'lucky' && state.overlay.winner && (
+        <p className="mt-3 text-sm">Estratto: <b className="text-accent">{state.overlay.winner.nickname}</b> <button className="btn ml-2 px-2 py-0.5 text-xs" onClick={() => { cmd({ cmd: 'overlay', kind: null }); setTimeout(() => cmd({ cmd: 'overlay', kind: 'lucky' }), 150); }}>Estrai ancora</button></p>
+      )}
+      <p className="mt-3 text-xs text-muted">
+        Tasti: Spazio avanti · P pausa · R rivela · Y/N giusto/sbagliato (buzzer) · +/− 5 secondi · S punteggi · A griglia · L lucky winner · Ctrl+Z annulla domanda
+      </p>
+    </Panel>
+  );
+}
+
 /** Scaletta: tutte le slide del quiz, con la possibilità di saltare a una qualsiasi */
 function RunningOrder({ state, quiz, cmd }: { state: HostState; quiz?: Quiz; cmd: (c: HostCommand) => void }) {
   if (!quiz || state.phase === 'idle') {
@@ -404,7 +444,7 @@ function PlayersPanel({ state, cmd, flash }: { state: HostState; cmd: (c: HostCo
               <Avatar name={p.nickname} color={p.color} size={32} />
               <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--fq-surface)] ${p.online ? 'bg-correct' : 'bg-wrong'}`} />
             </div>
-            <span className="flex-1 truncate font-bold">{p.nickname}</span>
+            <span className="flex-1 truncate font-bold">{p.nickname}{state.settings.teamsEnabled && p.team != null && <span className="ml-2 text-xs font-normal text-muted">{state.settings.teamNames[p.team]}</span>}</span>
             <span className="w-16 text-right font-display tabular-nums">{p.score}</span>
             <div className="flex gap-1">
               <button className="btn px-2 py-1 text-xs" title="Aggiungi o togli punti" onClick={() => openDialog(p, 'points')}>±</button>
@@ -514,6 +554,19 @@ function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: () => 
               </select>
             </Field>
             {toggle('internetAccess', 'Accesso da internet (giga del telefono)', 'Apre un indirizzo pubblico sicuro (https) tramite Cloudflare: i giocatori possono entrare anche senza il Wi-Fi del locale. Serve una connessione internet sul PC.')}
+            <details className="rounded-xl border border-soft p-3">
+              <summary className="cursor-pointer font-bold">Indirizzo fisso con dominio personale (consigliato)</summary>
+              <div className="mt-3 grid gap-3">
+                <p className="text-xs text-muted">
+                  Senza dominio il programma usa un indirizzo casuale *.trycloudflare.com, che alcuni operatori (es. WindTre) bloccano.
+                  Con un dominio tuo l'indirizzo è fisso e non viene bloccato. Passi: 1) compra un dominio e aggiungilo a un account Cloudflare gratuito;
+                  2) in Cloudflare Zero Trust → Networks → Tunnels crea un tunnel "cloudflared"; 3) aggiungi un "Public hostname" (es. quiz.tuodominio.it)
+                  che punta a http://localhost:8080; 4) copia qui l'indirizzo e il token del tunnel.
+                </p>
+                {text('tunnelHostname', 'Indirizzo (es. quiz.tuodominio.it)')}
+                {text('tunnelToken', 'Token del tunnel', 'Resta solo su questo PC, non viene mai inviato ai telefoni', 'password')}
+              </div>
+            </details>
             {toggle('allowLateJoin', 'Accetta giocatori a partita iniziata', 'Se spento, dopo l\'inizio del quiz possono rientrare solo i giocatori già in partita')}
           </div>
         </Panel>
@@ -540,6 +593,33 @@ function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: () => 
                 {num('streakBonusMaxPct', 'Bonus massimo', undefined, 0, 500, '%')}
               </div>
             )}
+          </div>
+        </Panel>
+
+        <Panel title="👥 Squadre">
+          <div className="grid gap-4">
+            {toggle('teamsEnabled', 'Gioca a squadre', 'Ogni giocatore sceglie la sua squadra (o il tavolo) dal telefono; il maxischermo mostra anche la classifica squadre')}
+            {s.teamsEnabled && (
+              <>
+                <Field label="Nomi delle squadre (uno per riga)">
+                  <textarea className="input min-h-28" value={s.teamNames.join('\n')} onChange={(e) => set('teamNames', e.target.value.split('\n') as never)} />
+                </Field>
+                <Field label="Punteggio di squadra">
+                  <select className="input" value={s.teamScoring} onChange={(e) => set('teamScoring', e.target.value as never)}>
+                    <option value="avg">Media dei punti dei membri (equo con squadre di dimensioni diverse)</option>
+                    <option value="sum">Somma dei punti dei membri</option>
+                  </select>
+                </Field>
+              </>
+            )}
+          </div>
+        </Panel>
+
+        <Panel title="🔊 Audio (maxischermo)">
+          <div className="grid gap-4">
+            {toggle('soundEnabled', 'Effetti sonori', 'Timer, gong di chiusura, rivelazione, buzzer, fanfara del podio')}
+            {toggle('musicEnabled', "Musica d'attesa", "In sala d'attesa e durante le classifiche")}
+            {num('volume', 'Volume', undefined, 0, 100, '%')}
           </div>
         </Panel>
 

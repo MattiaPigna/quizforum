@@ -28,7 +28,7 @@ export interface GameResult {
   quizTitle: string;
   startedAt: number;
   endedAt: number;
-  players: { profileId: string; nickname: string; score: number; rank: number; correctCount: number }[];
+  players: { profileId: string; nickname: string; score: number; rank: number; correctCount: number; team?: string }[];
   synced: boolean;
 }
 
@@ -102,6 +102,30 @@ export class Store {
   get results() { return this.data.results; }
   get settings() { return this.data.settings; }
   set settings(v: Settings) { this.data.settings = v; }
+
+  /**
+   * Copia di sicurezza di quiz, profili, risultati e impostazioni in data/backup/AAAA-MM-GG_HH-MM.
+   * Si tengono le ultime 40 copie.
+   */
+  backup(reason = '') {
+    try {
+      this.flush();
+      const d = new Date();
+      const p = (n: number) => String(n).padStart(2, '0');
+      const name = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}${reason ? '_' + reason : ''}`;
+      const root = path.join(this.dir, 'backup');
+      const dest = path.join(root, name);
+      fs.mkdirSync(dest, { recursive: true });
+      for (const f of ['profiles', 'quizzes', 'results', 'settings']) {
+        const src = this.file(f);
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dest, `${f}.json`));
+      }
+      const all = fs.readdirSync(root).sort();
+      for (const old of all.slice(0, Math.max(0, all.length - 40))) fs.rmSync(path.join(root, old), { recursive: true, force: true });
+    } catch (e) {
+      console.error('Backup non riuscito:', e);
+    }
+  }
 
   /** stato della partita in corso, per riprenderla dopo un riavvio */
   saveSnapshot(snapshot: unknown) {

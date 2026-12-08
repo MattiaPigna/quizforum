@@ -166,7 +166,9 @@ namespace ForumQuiz
             if (Env == null)
             {
                 var folder = Path.Combine(BaseDir, "data", "webview");
-                Env = await CoreWebView2Environment.CreateAsync(null, folder);
+                // l'audio del maxischermo parte senza dover cliccare
+                var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+                Env = await CoreWebView2Environment.CreateAsync(null, folder, opts);
             }
             return Env;
         }
