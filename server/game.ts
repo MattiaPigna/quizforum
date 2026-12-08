@@ -9,7 +9,8 @@ import type {
   BuzzEntry, HostState, MiniHost, MiniPlayer, Phase, PlayerPublic, PlayerState, Question, QuestionPublic, Quiz,
   RevealInfo, RpsMove,
 } from '../src/shared/types';
-import { SCORED_TYPES } from '../src/shared/types';
+import { SCORED_TYPES, PLUGIN_TYPES, type PluginType } from '../src/shared/types';
+import { createMiniGame, type MiniCtx, type MiniGame } from './minigames';
 import type { Store, Profile } from './store';
 
 interface PlayerRt {
@@ -71,6 +72,10 @@ export class Game {
   reaction = { goAt: 0, go: false, results: new Map<string, { ms: number | null; early: boolean }>() };
   rps = { round: 0, alive: new Set<string>(), moves: new Map<string, RpsMove>(), house: undefined as RpsMove | undefined, eliminated: 0, done: false };
   draw = { winnerId: undefined as string | undefined, names: [] as string[] };
+  /** Modulo Gioco attivo (corsa, rigori, ruota...) */
+  plugin?: MiniGame;
+  private pluginTimers: NodeJS.Timeout[] = [];
+  private lastScorerIds: string[] = [];
 
   openedAt = 0;
   endsAt = 0;
@@ -162,11 +167,17 @@ export class Game {
         if (q?.type === 'info') return this.advance();
         return this.openQuestion();
       case 'question':
+        if (this.plugin?.onNext?.('question')) return;
         if (q?.type === 'draw') return this.doReveal();
         return this.lock();
       case 'closed':
         return this.doReveal();
       case 'reveal':
+        if (this.plugin?.busy?.()) throw new Error('Attendi la fine dell\'animazione.');
+        if (this.plugin?.hasMoreRounds?.()) {
+          this.reveal = undefined;
+          return this.plugin.nextRound!();
+        }
         if (q?.type === 'rps' && !this.rps.done) return this.nextRpsRound();
         if (this.settings.showLeaderboardEveryQuestion && q && SCORED_TYPES.includes(q.type) && this.hasNext()) {
           this.phase = 'leaderboard';
@@ -210,6 +221,10 @@ export class Game {
 
   private startItem(i: number) {
     this.clearTimers();
+    // chi ha fatto punti nell'ultima diapositiva (per la Ruota della Fortuna)
+    const scorers = [...this.answers.entries()].filter(([, a]) => a.points > 0).sort((x, y) => x[1].ms - y[1].ms).map(([id]) => id);
+    const winners = this.reveal?.winners.filter((w) => w.points > 0).map((w) => w.id) ?? [];
+    if (scorers.length || winners.length) this.lastScorerIds = [...new Set([...winners, ...scorers])];
     this.qIndex = i;
     this.resetQuestionState();
     const q = this.q!;
@@ -235,6 +250,13 @@ export class Game {
     this.phase = 'question';
     this.openedAt = Date.now();
     this.paused = false;
+
+    if (PLUGIN_TYPES.includes(q.type as PluginType)) {
+      this.endsAt = 0;
+      this.plugin = createMiniGame(q.type as PluginType, this.makeCtx(q));
+      this.plugin.onOpen();
+      return this.changed(true);
+    }
 
     if (q.type === 'draw') {
       const pool = [...this.players.values()].filter((p) => p.online);
@@ -439,7 +461,7 @@ export class Game {
 
   private checkAllAnswered() {
     const q = this.q;
-    if (this.phase !== 'question' || !q || this.paused || !this.settings.closeWhenAllAnswered) return;
+    if (this.phase !== 'question' || !q || this.paused || !this.settings.closeWhenAllAnswered || this.plugin) return;
     if (q.type === 'buzzer' || q.type === 'tap' || q.type === 'draw') return;
     let eligible = [...this.players.values()].filter((p) => p.online);
     if (q.type === 'rps') eligible = eligible.filter((p) => this.rps.alive.has(p.id));
@@ -457,6 +479,7 @@ export class Game {
     this.clearTimers();
     this.paused = false;
     this.judging = false;
+    this.plugin?.onLock?.();
     this.phase = 'closed';
     this.changed();
     if (this.settings.autoReveal) this.timer = setTimeout(() => this.doReveal(), 1200);
@@ -481,7 +504,14 @@ export class Game {
       winners.push({ id, nickname: p.nickname, value, points });
     };
 
-    switch (q.type) {
+    if (this.plugin) {
+      this.reveal = { distribution, winners };
+      this.phase = 'reveal';
+      const r = this.plugin.onReveal();
+      if (r && r.distribution) distribution.splice(0, distribution.length, ...r.distribution);
+    }
+
+    switch (this.plugin ? 'plugin' : q.type) {
       case 'choice':
       case 'truefalse': {
         const fastestCorrect: string[] = [];
@@ -645,6 +675,64 @@ export class Game {
     this.changed();
   }
 
+  /** contesto passato ai Moduli Gioco */
+  private makeCtx(q: Question): MiniCtx {
+    const info = (p: PlayerRt) => ({ id: p.id, nickname: p.nickname, color: p.color, score: p.score, rank: p.rank, online: p.online });
+    return {
+      q,
+      cfg: (q.mini ?? {}) as Record<string, any>,
+      players: () => [...this.players.values()].map(info),
+      ranked: () => [...this.players.values()].sort((a, b) => a.rank - b.rank).map(info),
+      lastScorers: () => this.lastScorerIds,
+      now: () => Date.now(),
+      changed: (urgent) => this.changed(urgent),
+      setTimer: (fn, ms) => { this.pluginTimers.push(setTimeout(fn, ms)); },
+      setInterval: (fn, ms) => { this.pluginTimers.push(setInterval(fn, ms)); },
+      clearTimers: () => this.clearPluginTimers(),
+      armLock: (ms) => {
+        this.endsAt = Date.now() + ms;
+        this.armTimer();
+        this.changed();
+      },
+      lock: () => this.lock(),
+      reveal: () => this.doReveal(),
+      reopen: () => {
+        this.clearTimers();
+        this.reveal = undefined;
+        this.phase = 'question';
+        this.openedAt = Date.now();
+        this.endsAt = 0;
+        this.changed(true);
+      },
+      award: (id, points, value) => {
+        const p = this.players.get(id);
+        if (!p || !points) return;
+        p.score += points;
+        if (points > 0) {
+          p.correctCount++;
+          this.reveal?.winners.push({ id, nickname: p.nickname, value, points });
+        }
+      },
+      finishScoring: () => {
+        this.computeRanks();
+        this.snapshot();
+        this.changed();
+      },
+    };
+  }
+
+  miniInput(playerId: string, qIndex: number, action: string, value: unknown) {
+    if (!this.plugin || qIndex !== this.qIndex) throw new Error('Gioco non attivo.');
+    if (!this.players.has(playerId)) throw new Error('Non sei in partita.');
+    if (this.paused) throw new Error('Gioco in pausa.');
+    this.plugin.onInput(playerId, String(action), value);
+  }
+
+  miniHostAction(action: string, value: unknown) {
+    if (!this.plugin?.onHostAction) throw new Error('Comando non disponibile.');
+    this.plugin.onHostAction(action, value);
+  }
+
   private nextRpsRound() {
     this.clearTimers();
     this.rps.round++;
@@ -715,6 +803,7 @@ export class Game {
   }
 
   private resetQuestionState() {
+    this.plugin = undefined;
     this.answers.clear();
     this.buzzQueue = [];
     this.lockedOut.clear();
@@ -732,6 +821,12 @@ export class Game {
     clearTimeout(this.auxTimer);
     this.timer = undefined;
     this.auxTimer = undefined;
+    this.clearPluginTimers();
+  }
+
+  private clearPluginTimers() {
+    for (const t of this.pluginTimers) { clearTimeout(t); clearInterval(t); }
+    this.pluginTimers = [];
   }
 
   private computeRanks() {
@@ -784,13 +879,14 @@ export class Game {
       index: this.qIndex, total: this.quiz.questions.length, type: q.type, text: q.text, subtitle: q.subtitle, image: q.image,
       options: this.optionsOf(q), timeLimit: q.timeLimit, points: q.points, rounds: q.rounds,
       hideCountdown: q.hideCountdown, hideCorrect: q.hideCorrect, noIndividualFeedback: q.noIndividualFeedback, revisable: q.revisable,
-      bgColor1: q.bgColor1, bgColor2: q.bgColor2, bgImage: q.bgImage, layout: q.layout,
+      bgColor1: q.bgColor1, bgColor2: q.bgColor2, bgImage: q.bgImage, layout: q.layout, mini: q.mini,
     };
   }
 
   private miniHost(): MiniHost | undefined {
     const q = this.q;
     if (!q) return undefined;
+    if (this.plugin) return { plugin: this.plugin.host() };
     switch (q.type) {
       case 'tap': {
         const lanes = [...this.taps.entries()]
@@ -830,6 +926,7 @@ export class Game {
     let answeredCount = this.answers.size;
     if (q?.type === 'reaction') answeredCount = this.reaction.results.size;
     if (q?.type === 'tap') answeredCount = this.taps.size;
+    if (this.plugin) answeredCount = this.plugin.count();
     if (q?.type === 'buzzer') answeredCount = this.buzzQueue.length;
     const showSize = this.phase === 'lobby' ? 80 : Math.max(3, Math.min(30, this.settings.leaderboardSize));
     return {
@@ -859,6 +956,7 @@ export class Game {
   private miniPlayer(id: string): MiniPlayer | undefined {
     const q = this.q;
     if (!q) return undefined;
+    if (this.plugin) return { plugin: this.plugin.player(id) };
     switch (q.type) {
       case 'tap':
         return { tapCount: this.taps.get(id) ?? 0 };
@@ -892,6 +990,7 @@ export class Game {
       else if (['choice', 'truefalse', 'fastest'].includes(q.type)) answerLabel = this.optionsOf(q)[Number(a.value)];
     }
     let answered = !!a || buzzIdx >= 0;
+    if (this.plugin) answered = this.plugin.answered(id);
     if (q?.type === 'reaction') answered = this.reaction.results.has(id);
     return {
       phase: this.phase,
@@ -906,7 +1005,9 @@ export class Game {
       myAnswer: answerLabel,
       lockedOut: this.lockedOut.has(id),
       buzzPosition: buzzIdx >= 0 ? buzzIdx + 1 : undefined,
-      result: showResult && q && SCORED_TYPES.includes(q.type)
+      result: showResult && this.plugin
+        ? this.plugin.result(id) ?? undefined
+        : showResult && q && SCORED_TYPES.includes(q.type)
         ? q.noIndividualFeedback
           ? { correct: null, points: 0, answer: answerLabel }
           : { correct: a ? a.correct : null, points: a?.points ?? 0, answer: answerLabel }

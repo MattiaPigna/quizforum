@@ -38,6 +38,23 @@ function bot(i, cookie) {
       if (m.t !== 'player_state') return;
       const s = m.state;
       const q0 = s.question;
+      // Moduli Gioco
+      const pl = s.mini?.plugin;
+      const send = (action, value) => ws.send(JSON.stringify({ t: 'mini', reqId: ++reqId, qIndex: q0.index, action, value }));
+      if (pl && q0) {
+        const key = q0.index + '_' + s.phase + '_' + (pl.stage ?? '') + '_' + (pl.round ?? '');
+        if (lastQ === key) return;
+        lastQ = key;
+        stats.answers++;
+        if (q0.type === 'horse' && pl.stage === 'choose') setTimeout(() => send('pick', Math.floor(Math.random() * pl.horses.length)), 300 + Math.random() * 3000);
+        if (q0.type === 'horse' && pl.stage === 'race') { let c = 0; const iv = setInterval(() => { c += 2; send('cheer', c); }, 250); setTimeout(() => clearInterval(iv), 8000); }
+        if (q0.type === 'penalty' && s.phase === 'question') setTimeout(() => send('pick', Math.floor(Math.random() * 6)), 300 + Math.random() * 3000);
+        if (q0.type === 'cups' && pl.stage === 'vote' && s.phase === 'question' && pl.eligible) setTimeout(() => send('pick', Math.floor(Math.random() * pl.cups)), 300 + Math.random() * 3000);
+        if (q0.type === 'rope' && s.phase === 'question' && pl.team) { let c = 0; const iv = setInterval(() => { c += 1 + Math.floor(Math.random() * 3); send('pull', c); }, 200); setTimeout(() => clearInterval(iv), 6000); }
+        if (q0.type === 'chrono' && s.phase === 'question') setTimeout(() => send('stop', Date.now()), pl.startAt - Date.now() + pl.target + (Math.random() - 0.5) * 3000);
+        if (q0.type === 'wheel' && pl.stage === 'spinning' && pl.canStop) setTimeout(() => send('stop'), 1500);
+        return;
+      }
       // minigiochi
       if (s.phase === 'question' && q0?.type === 'tap' && lastQ !== q0.index) {
         lastQ = q0.index;
@@ -111,7 +128,7 @@ await new Promise((r) => regia.on('open', r));
 const cmd = (c) => regia.send(JSON.stringify({ t: 'cmd', reqId: ++rid, ...c }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-cmd({ cmd: 'load_quiz', quizId: 'demo-v2' });
+cmd({ cmd: 'load_quiz', quizId: 'demo-v3' });
 await wait(500);
 console.log(`Lobby: ${state.playerCount} giocatori, ${state.onlineCount} online`);
 cmd({ cmd: 'next' });
@@ -127,7 +144,11 @@ while (state.phase !== 'final') {
       await wait(400);
     }
   }
-  if (state.phase === 'closed') {
+  if (state.phase === 'question' && state.question?.type === 'wheel' && state.mini?.plugin?.stage === 'ready') {
+    console.log('  ruota: giro');
+    cmd({ cmd: 'next' });
+    await wait(500);
+  } else if (state.phase === 'closed') {
     console.log(`  ${state.question.index + 1} (${state.question.type}) chiusa con ${state.answeredCount} risposte -> rivelo`);
     cmd({ cmd: 'next' });
     await wait(300);
@@ -137,7 +158,10 @@ while (state.phase !== 'final') {
     await wait(300);
   } else if (state.phase === 'reveal') {
     const q = state.question;
-    const extra = q.type === 'rps' ? ` round ${state.mini.rps.round}: banco ${state.mini.rps.house}, eliminati ${state.mini.rps.eliminated}, rimasti ${state.mini.rps.alive}` : '';
+    if (state.mini?.plugin?.stage === 'race' || state.mini?.plugin?.stage === 'stopping') { await wait(500); continue; }
+    const pl = state.mini?.plugin;
+    const extraP = pl ? (q.type === 'penalty' ? ` tiro ${pl.round}: esito ${'ABCDEF'[pl.outcome]} ${pl.goal ? 'GOL' : 'no'}` : q.type === 'horse' ? ` vince ${pl.horses[pl.winner]?.name}` : q.type === 'cups' ? ` pallina sotto ${pl.final + 1}` : q.type === 'rope' ? ` vince ${pl.winner}` : q.type === 'wheel' ? ` esce ${pl.sections[pl.result]}` : '') : '';
+    const extra = extraP + (q.type === 'rps' ? ` round ${state.mini.rps.round}: banco ${state.mini.rps.house}, eliminati ${state.mini.rps.eliminated}, rimasti ${state.mini.rps.alive}` : '');
     console.log(`${q.index + 1} (${q.type}): distribuzione ${JSON.stringify(state.reveal.distribution)}${extra}, vincitori ${state.reveal.winners.slice(0, 3).map((w) => w.nickname + ' ' + (w.value ?? '') + ' +' + w.points).join(', ') || '-'}${state.reveal.winners.length > 3 ? ' (+' + (state.reveal.winners.length - 3) + ')' : ''}`);
     cmd({ cmd: 'next' });
     await wait(300);

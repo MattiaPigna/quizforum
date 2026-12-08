@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 import type { HostState, ServerMessage } from '../../../shared/types';
 import { RPS_EMOJI, RPS_LABEL } from '../../../shared/types';
 import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
+import { PluginShow } from '../../components/MiniPlugins';
+import { PLUGIN_TYPES, type PluginType } from '../../../shared/types';
 import { useCountdown } from '../../lib/theme';
 import { useGameSocket } from '../../lib/socket';
 import { getHostKey } from '../../lib/host';
@@ -47,6 +49,7 @@ function ShowStage({ s }: { s: HostState }) {
     case 'reveal': {
       const t = s.question?.type;
       const reveal = s.phase === 'reveal';
+      if (t && PLUGIN_TYPES.includes(t as PluginType)) return <PluginShow s={s} />;
       if (t === 'tap') return <TapRace s={s} reveal={reveal} />;
       if (t === 'reaction') return <ReactionView s={s} reveal={reveal} />;
       if (t === 'rps') return <RpsView s={s} reveal={reveal} />;

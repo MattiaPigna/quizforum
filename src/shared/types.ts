@@ -3,13 +3,16 @@
 /** Domande */
 export type AnswerType = 'choice' | 'truefalse' | 'fastest' | 'buzzer' | 'closest';
 /** Minigiochi */
-export type GameType = 'tap' | 'reaction' | 'rps' | 'draw';
+export type GameType = 'tap' | 'reaction' | 'rps' | 'draw' | PluginType;
+/** Moduli Gioco con motore dedicato (server/minigames) */
+export type PluginType = 'horse' | 'penalty' | 'cups' | 'wheel' | 'rope' | 'chrono';
+export const PLUGIN_TYPES: PluginType[] = ['horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono'];
 /** Slide senza gioco */
 export type SlideType = 'info' | 'scores';
 export type QuestionType = AnswerType | GameType | SlideType;
 
-export const SCORED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'draw'];
-export const TIMED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps'];
+export const SCORED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono'];
+export const TIMED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'horse', 'penalty', 'cups', 'rope', 'chrono'];
 
 /** Un elemento della scaletta: domanda, minigioco o slide */
 export interface Question {
@@ -67,6 +70,8 @@ export interface Question {
   bgColor2?: string;
   bgImage?: string;
   layout?: 'auto' | 'list' | 'grid';
+  /** configurazione del Modulo Gioco (chiavi definite in MINI_CONFIG) */
+  mini?: Record<string, unknown>;
 }
 
 export interface Quiz {
@@ -193,6 +198,7 @@ export interface QuestionPublic {
   bgColor2?: string;
   bgImage?: string;
   layout?: 'auto' | 'list' | 'grid';
+  mini?: Record<string, unknown>;
 }
 
 export interface RevealInfo {
@@ -221,6 +227,8 @@ export interface MiniHost {
   reaction?: { go: boolean; responded: number };
   rps?: { round: number; rounds: number; alive: number; house?: RpsMove; counts: [number, number, number]; eliminated: number; done: boolean };
   draw?: { names: string[]; winner?: { id: string; nickname: string; color: string } };
+  /** stato del Modulo Gioco (forma decisa dal modulo) */
+  plugin?: any;
 }
 
 /** Stato dei minigiochi per il singolo telefono */
@@ -233,6 +241,7 @@ export interface MiniPlayer {
   myMove?: RpsMove;
   house?: RpsMove;
   drawWinner?: boolean;
+  plugin?: any;
 }
 
 /** Stato inviato al maxischermo e alla regia */
@@ -298,7 +307,8 @@ export type HostCommand =
   | { cmd: 'adjust_score'; playerId: string; delta: number }
   | { cmd: 'kick'; playerId: string }
   | { cmd: 'end_game' }
-  | { cmd: 'reset_game' };
+  | { cmd: 'reset_game' }
+  | { cmd: 'mini'; action: string; value?: unknown };
 
 export type ClientMessage =
   | { t: 'ping'; c: number }
@@ -306,6 +316,7 @@ export type ClientMessage =
   | { t: 'buzz'; reqId: number; qIndex: number; clientTs: number }
   | { t: 'tap'; reqId: number; qIndex: number; count: number }
   | { t: 'react'; reqId: number; qIndex: number; reactionMs: number | null }
+  | { t: 'mini'; reqId: number; qIndex: number; action: string; value?: unknown }
   | ({ t: 'cmd'; reqId: number } & HostCommand);
 
 export type ServerMessage =
@@ -324,7 +335,13 @@ export const TYPE_INFO: Record<QuestionType, { label: string; group: 'Domande' |
   tap: { label: 'Gara di tap', group: 'Minigiochi', help: 'Tocca il telefono più veloce che puoi: sul maxischermo corrono le corsie. Vincono i primi 3.' },
   reaction: { label: 'Riflessi', group: 'Minigiochi', help: 'Lo schermo diventa verde all\'improvviso: vince chi tocca per primo. Chi tocca prima del verde è squalificato.' },
   rps: { label: 'Sasso carta forbice', group: 'Minigiochi', help: 'Tutti contro il banco, a eliminazione: chi perde esce. I sopravvissuti all\'ultimo round vincono i punti.' },
-  draw: { label: 'Estrazione a sorte', group: 'Minigiochi', help: 'Estrae un vincitore a caso tra i giocatori collegati (es. per un premio).' },
+  draw: { label: 'Randomizer', group: 'Minigiochi', help: 'Estrae a caso uno o più vincitori tra i giocatori collegati (es. per un premio).' },
+  horse: { label: 'Corsa dei Cavalli', group: 'Minigiochi', help: 'Scegli il tuo cavallo vincente, poi incoraggialo toccando il telefono durante la corsa. Chi ha scelto il vincitore vince i punti.' },
+  penalty: { label: 'Calci di Rigore', group: 'Minigiochi', help: 'Indovina dove finirà il rigore: in alto o in basso, a sinistra o a destra, fuori o parato.' },
+  cups: { label: 'Trova la Pallina', group: 'Minigiochi', help: 'La pallina va sotto una coppetta, le coppette si mescolano: indovina dov\'è.' },
+  wheel: { label: 'Ruota della Fortuna', group: 'Minigiochi', help: 'Estrae un premio, un giocatore o punti bonus. Un giocatore può fermare la ruota dal telefono.' },
+  rope: { label: 'Tiro alla Fune', group: 'Minigiochi', help: 'Squadra ROSSA contro squadra BLU: ogni pressione tira la fune.' },
+  chrono: { label: 'Chrono Challenge', group: 'Minigiochi', help: 'Conta fino al tempo obiettivo e premi: vince chi ha l\'orologio biologico più preciso.' },
   info: { label: 'Slide di testo', group: 'Slide', help: 'Titolo, sottotitolo e immagine: per introdurre un round, una pausa, gli sponsor…' },
   scores: { label: 'Classifica', group: 'Slide', help: 'Mostra la classifica in questo punto della scaletta.' },
 };
@@ -350,4 +367,73 @@ export function isWeakPin(pin: string): boolean {
 
 export function validNickname(n: string): boolean {
   return /^[\p{L}\p{N} _.\-]{2,20}$/u.test(n.trim());
+}
+
+// ---- configurazione dei Moduli Gioco (usata da Studio, server e schermate) ----
+
+export interface MiniField {
+  key: string;
+  label: string;
+  kind: 'number' | 'toggle' | 'select' | 'text' | 'list';
+  def: unknown;
+  min?: number;
+  max?: number;
+  options?: { value: string; label: string }[];
+  hint?: string;
+}
+
+export const MINI_CONFIG: Record<PluginType, MiniField[]> = {
+  horse: [
+    { key: 'horses', label: 'Numero Cavalli (4-6)', kind: 'number', def: 6, min: 4, max: 6 },
+    { key: 'names', label: 'Nomi dei cavalli', kind: 'list', def: ['Fulmine', 'Tempesta', 'Saetta', 'Cometa', 'Uragano', 'Furia'], hint: 'Uno per riga' },
+    { key: 'raceSeconds', label: 'Durata corsa (s)', kind: 'number', def: 20, min: 8, max: 60 },
+    { key: 'finish', label: 'Arrivo', kind: 'select', def: 'close', options: [{ value: 'close', label: 'Arrivo ravvicinato' }, { value: 'spread', label: 'Arrivo distanziato' }] },
+    { key: 'cheer', label: 'I tocchi spingono il cavallo', kind: 'toggle', def: true },
+  ],
+  penalty: [
+    { key: 'kicks', label: 'Numero di tiri', kind: 'number', def: 3, min: 1, max: 10 },
+    { key: 'pA', label: '% A - In alto a sinistra', kind: 'number', def: 20, min: 0, max: 100 },
+    { key: 'pB', label: '% B - In alto a destra', kind: 'number', def: 20, min: 0, max: 100 },
+    { key: 'pC', label: '% C - In basso a sinistra', kind: 'number', def: 20, min: 0, max: 100 },
+    { key: 'pD', label: '% D - In basso a destra', kind: 'number', def: 20, min: 0, max: 100 },
+    { key: 'pE', label: '% E - Tiro fuori', kind: 'number', def: 10, min: 0, max: 100 },
+    { key: 'pF', label: '% F - Parato', kind: 'number', def: 10, min: 0, max: 100 },
+    { key: 'goalText', label: 'Testo gol', kind: 'text', def: 'Gol!!!' },
+    { key: 'missText', label: 'Testo tiro sbagliato', kind: 'text', def: 'Mancato!!!' },
+  ],
+  cups: [
+    { key: 'cups', label: 'Numero coppette', kind: 'number', def: 3, min: 3, max: 6 },
+    { key: 'swaps', label: 'Numero scambi', kind: 'number', def: 10, min: 3, max: 40 },
+    { key: 'speed', label: 'Velocità', kind: 'select', def: 'normal', options: [{ value: 'slow', label: 'Lenta' }, { value: 'normal', label: 'Normale' }, { value: 'fast', label: 'Veloce' }] },
+    { key: 'rounds', label: 'Round', kind: 'number', def: 1, min: 1, max: 10 },
+    { key: 'lose', label: 'Punti persi se sbagli', kind: 'number', def: 0, min: 0, max: 100000 },
+    { key: 'players', label: 'Partecipanti', kind: 'select', def: 'all', options: [{ value: 'all', label: 'Giocano tutti' }, { value: '5', label: 'Primi 5' }, { value: '10', label: 'Primi 10' }, { value: '20', label: 'Primi 20' }, { value: '30', label: 'Primi 30' }] },
+    { key: 'prize', label: 'Premio (facoltativo)', kind: 'text', def: '' },
+  ],
+  wheel: [
+    { key: 'mode', label: 'Cosa estrae la ruota', kind: 'select', def: 'points', options: [{ value: 'points', label: 'Punti bonus' }, { value: 'prize', label: 'Un premio' }, { value: 'player', label: 'Un giocatore' }] },
+    { key: 'sections', label: 'Sezioni della ruota', kind: 'list', def: ['100', '200', '500', '-100', '1000', '300', '-200', '50'], hint: 'Una per riga: punti (anche negativi) o premi' },
+    { key: 'who', label: 'Chi gioca', kind: 'select', def: 'rank1', options: [{ value: 'rank1', label: 'Il primo in classifica' }, { value: 'last', label: 'Il vincitore dell\'ultima domanda' }, { value: 'random', label: 'Un giocatore a caso' }, { value: 'all', label: 'Tutti i giocatori (stesso risultato)' }] },
+    { key: 'stopBy', label: 'Chi ferma la ruota', kind: 'select', def: 'player', options: [{ value: 'player', label: 'Il giocatore dal telefono' }, { value: 'auto', label: 'Si ferma da sola' }] },
+    { key: 'spinSeconds', label: 'Tempo di rotazione (s)', kind: 'number', def: 8, min: 3, max: 30 },
+    { key: 'participants', label: 'Partecipanti (modalità giocatore)', kind: 'select', def: '10', options: [{ value: 'all', label: 'Tutti (max 30)' }, { value: '5', label: 'Primi 5' }, { value: '10', label: 'Primi 10' }, { value: '20', label: 'Primi 20' }, { value: '30', label: 'Primi 30' }] },
+  ],
+  rope: [
+    { key: 'split', label: 'Divisione squadre', kind: 'select', def: 'alternate', options: [{ value: 'alternate', label: 'Alternate' }, { value: 'random', label: 'Casuale' }, { value: 'rank', label: 'Per classifica (pari/dispari)' }] },
+    { key: 'balance', label: 'Bilanciamento squadre', kind: 'select', def: 'member', options: [{ value: 'member', label: 'Per membro (equo)' }, { value: 'active', label: 'Per giocatore attivo' }, { value: 'none', label: 'No (la squadra più numerosa tira di più)' }] },
+    { key: 'distance', label: 'Distanza vittoria', kind: 'select', def: 'normal', options: [{ value: 'short', label: 'Breve' }, { value: 'normal', label: 'Normale' }, { value: 'long', label: 'Lunga' }] },
+    { key: 'strength', label: 'Forza trazione', kind: 'select', def: 'normal', options: [{ value: 'low', label: 'Bassa' }, { value: 'normal', label: 'Normale' }, { value: 'high', label: 'Alta' }] },
+    { key: 'rounds', label: 'Round da giocare', kind: 'number', def: 1, min: 1, max: 5 },
+  ],
+  chrono: [
+    { key: 'target', label: 'Tempo obiettivo (s)', kind: 'number', def: 10, min: 3, max: 120 },
+    { key: 'extra', label: 'Secondi oltre l\'obiettivo per fermare', kind: 'number', def: 5, min: 1, max: 60 },
+    { key: 'showFor', label: 'Cronometro visibile per (s)', kind: 'number', def: 3, min: 0, max: 120, hint: 'Poi sparisce e si conta a mente' },
+    { key: 'winners', label: 'Numero vincitori', kind: 'number', def: 3, min: 1, max: 20 },
+    { key: 'bonus', label: 'Bonus al più vicino', kind: 'number', def: 0, min: 0, max: 100000 },
+  ],
+};
+
+export function miniDefaults(t: PluginType): Record<string, unknown> {
+  return Object.fromEntries(MINI_CONFIG[t].map((f) => [f.key, Array.isArray(f.def) ? [...f.def] : f.def]));
 }

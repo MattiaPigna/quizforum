@@ -2,7 +2,7 @@
 // Struttura: ribbon in alto · miniature a sinistra · diapositiva al centro · proprietà a destra.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Question, QuestionType, Quiz, Settings } from '../../../shared/types';
-import { DEFAULT_SETTINGS, TIMED_TYPES, TYPE_INFO } from '../../../shared/types';
+import { DEFAULT_SETTINGS, TIMED_TYPES, TYPE_INFO, PLUGIN_TYPES, MINI_CONFIG, miniDefaults, type PluginType, type MiniField } from '../../../shared/types';
 import { hostApi, getHostKey, hostUrl } from '../../lib/host';
 import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
 
@@ -15,6 +15,7 @@ const SCORED_ANSWER: QuestionType[] = ['choice', 'truefalse'];
 const TYPE_ICON: Record<QuestionType, string> = {
   choice: '🔤', truefalse: '✔️', fastest: '⚡', buzzer: '🔴', closest: '🎯',
   tap: '👆', reaction: '⏱️', rps: '✊', draw: '🎲', info: '🪧', scores: '🏆',
+  horse: '🐎', penalty: '⚽', cups: '🥤', wheel: '🎡', rope: '🪢', chrono: '⏲️',
 };
 
 function newQuestion(type: QuestionType = 'choice'): Question {
@@ -35,6 +36,18 @@ function newQuestion(type: QuestionType = 'choice'): Question {
       return { ...base, text: 'Sasso carta forbice contro il banco', timeLimit: 10, rounds: 3 };
     case 'draw':
       return { ...base, text: 'Estrazione a sorte', timeLimit: 6, points: 0 };
+    case 'horse':
+      return { ...base, text: 'Scegli il tuo cavallo vincente!', timeLimit: 20, mini: miniDefaults('horse') };
+    case 'penalty':
+      return { ...base, text: 'Dove andrà a finire la palla?', timeLimit: 15, mini: miniDefaults('penalty') };
+    case 'cups':
+      return { ...base, text: 'Sotto quale coppetta si trova la pallina?', timeLimit: 10, mini: miniDefaults('cups') };
+    case 'wheel':
+      return { ...base, text: 'Ruota della Fortuna', timeLimit: 0, points: 0, mini: miniDefaults('wheel') };
+    case 'rope':
+      return { ...base, text: 'Tiro alla Fune: ROSSI contro BLU!', timeLimit: 30, mini: miniDefaults('rope') };
+    case 'chrono':
+      return { ...base, text: 'Chrono Challenge: conta e premi al momento giusto!', timeLimit: 0, mini: miniDefaults('chrono') };
     case 'info':
       return { ...base, text: '', subtitle: '', timeLimit: 0, points: 0 };
     case 'scores':
@@ -479,6 +492,11 @@ function changeType(s: Question, t: QuestionType) {
   if (t === 'closest') s.numericAnswer ??= 0;
   if (t === 'buzzer') { s.penalty ??= fresh.penalty; s.answerText ??= ''; }
   if (t === 'rps') s.rounds ??= 3;
+  if (PLUGIN_TYPES.includes(t as PluginType)) {
+    s.mini = { ...miniDefaults(t as PluginType), ...(s.type === t ? s.mini : {}) };
+    if (!s.text) s.text = fresh.text;
+    s.timeLimit = fresh.timeLimit || s.timeLimit;
+  }
   if (!TIMED_TYPES.includes(t)) s.timeLimit = fresh.timeLimit;
 }
 
@@ -661,9 +679,10 @@ const PROPS: PropDef[] = [
 function PropertyPanel({ q, index, onChange, onImage }: { q: Question; index: number; onChange: (fn: (s: Question) => void) => void; onImage: (f: 'image' | 'bgImage') => void }) {
   const [search, setSearch] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const all = useMemo(() => [...PROPS, ...miniProps(q)], [q]);
   const visible = useMemo(
-    () => PROPS.filter((p) => (!p.when || p.when(q)) && (!search || p.label.toLowerCase().includes(search.toLowerCase()) || p.section.toLowerCase().includes(search.toLowerCase()))),
-    [q, search],
+    () => all.filter((p) => (!p.when || p.when(q)) && (!search || p.label.toLowerCase().includes(search.toLowerCase()) || p.section.toLowerCase().includes(search.toLowerCase()))),
+    [q, search, all],
   );
   const sections = [...new Set(visible.map((p) => p.section))];
 
@@ -770,4 +789,25 @@ function PropRow({ p, q, onChange, onImage }: { p: PropDef; q: Question; onChang
       {p.hint && wide && <span className="mt-0.5 block text-[11px] text-[#888]">{p.hint}</span>}
     </div>
   );
+}
+
+/** proprietà del Modulo Gioco generate dallo schema MINI_CONFIG */
+function miniProps(q: Question): PropDef[] {
+  if (!PLUGIN_TYPES.includes(q.type as PluginType)) return [];
+  return MINI_CONFIG[q.type as PluginType].map((f: MiniField): PropDef => {
+    const get = (x: Question) => (x.mini ?? {})[f.key] ?? f.def;
+    const set = (x: Question, v: unknown) => { x.mini = { ...(x.mini ?? {}), [f.key]: v }; };
+    switch (f.kind) {
+      case 'number':
+        return { section: 'Modulo Gioco', label: f.label, kind: 'number', hint: f.hint, get, set: (x, v) => set(x, Math.max(f.min ?? -1e9, Math.min(f.max ?? 1e9, Number(v) || 0))) };
+      case 'toggle':
+        return { section: 'Modulo Gioco', label: f.label, kind: 'toggle', hint: f.hint, get: (x) => !!get(x), set };
+      case 'select':
+        return { section: 'Modulo Gioco', label: f.label, kind: 'select', hint: f.hint, get: (x) => String(get(x)), set, options: () => f.options ?? [] };
+      case 'list':
+        return { section: 'Modulo Gioco', label: f.label, kind: 'textarea', hint: f.hint, get: (x) => (get(x) as string[]).join('\n'), set: (x, v) => set(x, String(v).split('\n')) };
+      default:
+        return { section: 'Modulo Gioco', label: f.label, kind: 'text', hint: f.hint, get: (x) => String(get(x) ?? ''), set };
+    }
+  });
 }

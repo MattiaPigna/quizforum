@@ -1,7 +1,8 @@
 // Pagina del telefono: login personale (nickname + PIN) e pulsantiera.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import type { PlayerState, RpsMove, ServerMessage } from '../../../shared/types';
-import { RPS_EMOJI, RPS_LABEL } from '../../../shared/types';
+import { RPS_EMOJI, RPS_LABEL, PLUGIN_TYPES, type PluginType } from '../../../shared/types';
+import { PluginPad, pluginResultTitle } from '../../components/MiniPlugins';
 import { useGameSocket, serverNow } from '../../lib/socket';
 import { answerColor, ANSWER_SHAPES } from '../../lib/theme';
 import { TimerBar, TYPE_LABEL } from '../../components/common';
@@ -234,6 +235,8 @@ function GameScreen({ me, onLogout }: { me: Me; onLogout: () => void }) {
             <div className="anim-pop font-display text-3xl text-accent">{TYPE_LABEL[q.type]}</div>
             <p className="text-lg">Preparati…</p>
           </div>
+        ) : q && PLUGIN_TYPES.includes(q.type as PluginType) && ['question', 'closed', 'reveal'].includes(state.phase) && !state.result ? (
+          <PluginPad state={state} send={sendRaw} />
         ) : state.phase === 'question' && q && q.type === 'tap' ? (
           <TapPad state={state} send={sendRaw} />
         ) : state.phase === 'question' && q && q.type === 'reaction' ? (
@@ -401,6 +404,7 @@ function ResultView({ state }: { state: PlayerState }) {
   if (t === 'rps') title = mini?.rpsAlive ? (r.points > 0 ? 'Hai vinto!' : 'Sei ancora in gioco!') : 'Eliminato';
   if (t === 'draw') title = mini?.drawWinner ? 'Sei stato estratto! 🎉' : 'Non questa volta';
   if (t === 'closest' && r.correct) title = 'Tra i più vicini!';
+  if (t && PLUGIN_TYPES.includes(t as PluginType)) title = pluginResultTitle(t, r.correct);
   let correctLabel = '';
   if (q && state.reveal) {
     if (state.reveal.correct != null) correctLabel = q.options[state.reveal.correct];

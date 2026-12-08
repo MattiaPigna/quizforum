@@ -69,7 +69,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const store = new Store(opts.dataDir);
   const auth = new Auth(store);
   // quiz di esempio sempre disponibile (non tocca i quiz dell'utente)
-  if (!store.quizzes.some((q) => q.id === 'demo-v2')) {
+  if (!store.quizzes.some((q) => q.id === 'demo-v3')) {
+    store.quizzes = store.quizzes.filter((q) => q.id !== 'demo-v2' && q.id !== 'demo');
     store.quizzes.push(demoQuiz());
     store.save('quizzes');
   }
@@ -329,6 +330,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           else if (msg.t === 'buzz') game.buzz(conn.profileId, msg.qIndex, msg.clientTs);
           else if (msg.t === 'tap') game.tap(conn.profileId, msg.qIndex, msg.count);
           else if (msg.t === 'react') game.react(conn.profileId, msg.qIndex, msg.reactionMs);
+          else if (msg.t === 'mini') game.miniInput(conn.profileId, msg.qIndex, msg.action, msg.value);
           else throw new Error('Comando non permesso.');
         } else if (conn.role === 'regia' && msg.t === 'cmd') {
           handleCommand(msg);
@@ -364,6 +366,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       case 'close_question': return game.lock();
       case 'reveal': return game.doReveal();
       case 'goto': return game.goto(Number(m.index));
+      case 'mini': return game.miniHostAction(String(m.action), m.value);
       case 'judge_buzz': return game.judgeBuzz(m.correct);
       case 'adjust_score': return game.adjustScore(m.playerId, m.delta);
       case 'kick': return game.kick(m.playerId);

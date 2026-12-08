@@ -135,11 +135,25 @@ function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Q
   let nextLabel = '';
   switch (state.phase) {
     case 'lobby': nextLabel = '▶ Inizia il quiz'; break;
-    case 'intro': nextLabel = type === 'info' ? '▶ Avanti' : type && ['tap', 'reaction', 'rps', 'draw'].includes(type) ? '▶ Avvia il gioco' : '▶ Apri le risposte'; break;
-    case 'question': nextLabel = type === 'draw' ? '🎲 Mostra il vincitore' : '⏹ Chiudi le risposte'; break;
-    case 'closed': nextLabel = type === 'rps' ? '👁 Rivela la mossa del banco' : '👁 Rivela la risposta'; break;
+    case 'intro': nextLabel = type === 'info' ? '▶ Avanti' : type && ['tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono'].includes(type) ? '▶ Avvia il gioco' : '▶ Apri le risposte'; break;
+    case 'question':
+      if (type === 'wheel') {
+        const st = state.mini?.plugin?.stage;
+        nextLabel = st === 'ready' ? '🎡 Gira la ruota!' : st === 'spinning' ? '✋ Ferma la ruota' : '…';
+      } else nextLabel = type === 'draw' ? '🎲 Mostra il vincitore' : '⏹ Chiudi le risposte';
+      break;
+    case 'closed':
+      nextLabel = type === 'rps' ? '👁 Rivela la mossa del banco'
+        : type === 'horse' ? '🏁 Fai partire la corsa'
+        : type === 'penalty' ? '⚽ Tira il rigore'
+        : type === 'cups' ? '🥤 Alza le coppette'
+        : '👁 Rivela la risposta';
+      break;
     case 'reveal':
       if (type === 'rps' && state.mini?.rps && !state.mini.rps.done) nextLabel = '▶ Prossimo round';
+      else if (type === 'horse' && state.mini?.plugin?.stage === 'race') nextLabel = '… corsa in corso';
+      else if (type === 'penalty' && state.mini?.plugin && state.mini.plugin.round < state.mini.plugin.kicks) nextLabel = '▶ Prossimo tiro';
+      else if ((type === 'cups' || type === 'rope') && state.mini?.plugin && state.mini.plugin.round < state.mini.plugin.rounds) nextLabel = '▶ Prossimo round';
       else if (state.settings.showLeaderboardEveryQuestion && scored && state.hasNext) nextLabel = '▶ Mostra classifica';
       else nextLabel = state.hasNext ? '▶ Avanti' : '🏆 Classifica finale';
       break;
