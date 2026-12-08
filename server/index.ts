@@ -11,6 +11,7 @@ import { Store } from './store';
 import { Auth, AuthError } from './auth';
 import { Game } from './game';
 import { demoQuiz } from './demo';
+import { Tunnel } from './tunnel';
 import type { ClientMessage, Quiz, ServerMessage, Settings } from '../src/shared/types';
 import { DEFAULT_SETTINGS } from '../src/shared/types';
 
@@ -88,9 +89,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   let lanIps = lanAddresses();
   setInterval(() => (lanIps = lanAddresses()), 10_000).unref();
   let port = opts.port;
-  const joinUrl = () => `http://${store.settings.joinHost || lanIps[0] || 'localhost'}${port === 80 ? '' : ':' + port}/play`;
+  const lanUrl = () => `http://${store.settings.joinHost || lanIps[0] || 'localhost'}${port === 80 ? '' : ':' + port}/play`;
+  // tunnel internet: creato dopo l'avvio (serve la porta definitiva)
+  let tunnel: Tunnel | null = null;
+  const joinUrl = () => (tunnel?.status === 'on' && tunnel.url ? `${tunnel.url}/play` : lanUrl());
+  const netInfo = () => ({
+    lanUrl: lanUrl(),
+    tunnel: tunnel ? { status: tunnel.status, url: tunnel.url, error: tunnel.error } : { status: 'off' as const, url: '', error: '' },
+  });
 
-  const game = new Game(store, joinUrl);
+  const game = new Game(store, joinUrl, netInfo);
   const conns = new Set<Conn>();
 
   // ---------- broadcast raggruppato ----------
@@ -158,6 +166,18 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   };
 
   // --- giocatori ---
+  // limite registrazioni per indirizzo (utile quando il quiz è raggiungibile da internet)
+  const regHits = new Map<string, number[]>();
+  const clientIp = (req: express.Request) => String(req.get('cf-connecting-ip') || req.get('x-forwarded-for')?.split(',')[0] || req.socket.remoteAddress || '');
+  app.post('/api/register', (req, res, next) => {
+    const ip = clientIp(req);
+    const now = Date.now();
+    const hits = (regHits.get(ip) ?? []).filter((t) => now - t < 60_000);
+    if (hits.length >= 15) return void res.status(429).json({ error: 'Troppe registrazioni, riprova tra un minuto.' });
+    hits.push(now);
+    regHits.set(ip, hits);
+    next();
+  });
   app.post('/api/register', wrap(async (req, res) => {
     const { nickname, pin } = req.body ?? {};
     const p = await auth.register(String(nickname ?? ''), String(pin ?? ''));
@@ -232,6 +252,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const s = sanitizeSettings({ ...DEFAULT_SETTINGS, ...store.settings, ...(req.body as Partial<Settings>) });
     store.settings = s;
     store.save('settings');
+    if (tunnel) {
+      if (s.internetAccess) tunnel.start();
+      else tunnel.stop();
+    }
     game.onChange();
     return s;
   }));
@@ -390,6 +414,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     tryListen(opts.port, 10);
   });
 
+  tunnel = new Tunnel(port, () => game.onChange());
+  if (store.settings.internetAccess) tunnel.start();
+
   return {
     port,
     hostKey,
@@ -397,6 +424,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     close: () =>
       new Promise<void>((resolve) => {
         store.flush();
+        tunnel?.stop();
         for (const c of conns) c.ws.terminate();
         wss.close();
         server.close(() => resolve());

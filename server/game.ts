@@ -93,7 +93,7 @@ export class Game {
   /** chiamata quando un giocatore viene rimosso */
   onKick: (playerId: string) => void = () => {};
 
-  constructor(private store: Store, private joinUrl: () => string) {
+  constructor(private store: Store, private joinUrl: () => string, private netInfo: () => { lanUrl: string; tunnel: HostState['tunnel'] } = () => ({ lanUrl: '', tunnel: { status: 'off', url: '', error: '' } })) {
     const snap = store.loadSnapshot<Snapshot>();
     if (snap?.quiz) this.restore(snap);
   }
@@ -971,6 +971,7 @@ export class Game {
       quizTitle: this.quiz?.title,
       settings: this.settings,
       joinUrl: this.joinUrl(),
+      ...this.netInfo(),
       question: this.questionPublic(),
       endsAt: this.phase === 'question' ? this.endsAt : undefined,
       paused: this.paused,

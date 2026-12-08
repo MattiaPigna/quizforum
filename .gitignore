@@ -5,3 +5,4 @@ data
 *.log
 ForumQuiz/
 sea-config.json.bak
+native/bin/

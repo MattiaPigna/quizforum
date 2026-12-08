@@ -86,7 +86,16 @@ export function RegiaApp() {
         <div className="grid flex-1 gap-5 p-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1fr)] lg:grid-cols-2">
           <div className="flex flex-col gap-5">
             <GamePanel state={state} quizzes={quizzes} quiz={quiz} cmd={cmd} />
-            <JoinPanel state={state} />
+            <JoinPanel
+              state={state}
+              cmdSettings={async (patch) => {
+                try {
+                  await hostApi('/api/settings', { method: 'PUT', body: JSON.stringify({ ...state.settings, ...patch }) });
+                } catch (e) {
+                  flash(e instanceof Error ? e.message : 'Errore');
+                }
+              }}
+            />
           </div>
           <RunningOrder state={state} quiz={quiz} cmd={cmd} />
           <PlayersPanel state={state} cmd={cmd} flash={flash} />
@@ -314,16 +323,34 @@ function RunningOrder({ state, quiz, cmd }: { state: HostState; quiz?: Quiz; cmd
   );
 }
 
-function JoinPanel({ state }: { state: HostState }) {
+function JoinPanel({ state, cmdSettings }: { state: HostState; cmdSettings: (patch: Partial<Settings>) => void }) {
+  const t = state.tunnel;
+  const statusText = {
+    off: 'Spento: i telefoni devono essere sul Wi-Fi del locale',
+    starting: 'Collegamento a internet in corso…',
+    on: 'Attivo: funziona anche con i giga del telefono',
+    error: t.error || 'Errore',
+  }[t.status];
   return (
     <Panel title="Collegamento telefoni">
       <div className="flex items-center gap-4">
         <Qr text={state.joinUrl} size={110} />
-        <div>
+        <div className="min-w-0">
           <p className="text-sm text-muted">I giocatori aprono:</p>
-          <p className="font-display text-xl text-accent">{state.joinUrl}</p>
+          <p className="break-all font-display text-lg text-accent">{state.joinUrl}</p>
+          {t.status === 'on' && <p className="mt-1 text-xs text-muted">In Wi-Fi anche: {state.lanUrl}</p>}
           {state.settings.wifiSsid && <p className="mt-1 text-sm text-muted">Wi-Fi: <b>{state.settings.wifiSsid}</b></p>}
         </div>
+      </div>
+      <div className="mt-4 flex items-center gap-3 rounded-xl border border-soft p-3">
+        <span className={`h-3 w-3 shrink-0 rounded-full ${t.status === 'on' ? 'bg-correct' : t.status === 'off' ? 'bg-white/30' : t.status === 'starting' ? 'animate-pulse bg-accent' : 'bg-wrong'}`} />
+        <div className="min-w-0 flex-1">
+          <b className="text-sm">Accesso da internet (giga del telefono)</b>
+          <p className="text-xs text-muted">{statusText}</p>
+        </div>
+        <button className={`btn text-sm ${state.settings.internetAccess ? '' : 'btn-accent'}`} onClick={() => cmdSettings({ internetAccess: !state.settings.internetAccess })}>
+          {state.settings.internetAccess ? 'Spegni' : 'Accendi'}
+        </button>
       </div>
     </Panel>
   );
@@ -486,6 +513,7 @@ function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: () => 
                 {ips.map((ip) => <option key={ip} value={ip}>{ip}</option>)}
               </select>
             </Field>
+            {toggle('internetAccess', 'Accesso da internet (giga del telefono)', 'Apre un indirizzo pubblico sicuro (https) tramite Cloudflare: i giocatori possono entrare anche senza il Wi-Fi del locale. Serve una connessione internet sul PC.')}
             {toggle('allowLateJoin', 'Accetta giocatori a partita iniziata', 'Se spento, dopo l\'inizio del quiz possono rientrare solo i giocatori già in partita')}
           </div>
         </Panel>

@@ -149,7 +149,16 @@ namespace ForumQuiz
 
         static void StopServer()
         {
-            try { if (Server != null && !Server.HasExited) Server.Kill(); } catch { }
+            // chiude il server e i processi figli (tunnel internet)
+            try
+            {
+                if (Server != null && !Server.HasExited)
+                {
+                    var k = Process.Start(new ProcessStartInfo("taskkill", "/PID " + Server.Id + " /T /F") { CreateNoWindow = true, UseShellExecute = false });
+                    if (k != null) k.WaitForExit(5000);
+                }
+            }
+            catch { }
         }
 
         public static async Task<CoreWebView2Environment> GetEnv()

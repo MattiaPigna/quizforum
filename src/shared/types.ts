@@ -117,6 +117,8 @@ export interface Settings {
   wifiPassword: string;
   /** IP o nome da usare nel QR (vuoto = automatico) */
   joinHost: string;
+  /** accesso dai giga del telefono tramite tunnel internet */
+  internetAccess: boolean;
   // svolgimento
   introSeconds: number;
   /** quando tutti hanno risposto le risposte si chiudono (senza rivelare) */
@@ -146,6 +148,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wifiSsid: '',
   wifiPassword: '',
   joinHost: '',
+  internetAccess: false,
   introSeconds: 3,
   closeWhenAllAnswered: true,
   autoReveal: false,
@@ -251,7 +254,11 @@ export interface HostState {
   quizId?: string;
   quizTitle?: string;
   settings: Settings;
+  /** indirizzo da mostrare nel QR (internet se attivo, altrimenti rete locale) */
   joinUrl: string;
+  /** indirizzo nella rete Wi-Fi locale */
+  lanUrl: string;
+  tunnel: { status: 'off' | 'starting' | 'on' | 'error'; url: string; error: string };
   question?: QuestionPublic;
   /** timestamp server di fine risposta (ms) */
   endsAt?: number;

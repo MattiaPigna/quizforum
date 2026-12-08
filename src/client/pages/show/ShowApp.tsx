@@ -92,6 +92,7 @@ function Lobby({ s }: { s: HostState }) {
           </div>
         </div>
         <p className="text-[1.2vw] text-muted">Accedi con il tuo nickname e il tuo PIN personale</p>
+        {s.tunnel?.status === 'on' && <p className="text-[1vw] text-muted">Funziona con il Wi-Fi e con i giga del telefono</p>}
       </div>
       <div className="flex min-h-0 flex-col">
         <div className="mb-[1.5vw] flex items-baseline justify-between">

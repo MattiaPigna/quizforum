@@ -30,6 +30,9 @@ execFileSync(csc, [
   '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Net.dll', '/r:System.Core.dll', path.join(nat, 'ForumQuizApp.cs'),
 ], { stdio: 'inherit' });
 
+// tunnel internet (Cloudflare)
+if (fs.existsSync('native/bin/cloudflared.exe')) fs.copyFileSync('native/bin/cloudflared.exe', path.join(out, 'cloudflared.exe'));
+
 fs.rmSync(path.join(out, 'client'), { recursive: true, force: true });
 fs.cpSync('dist/client', path.join(out, 'client'), { recursive: true });
 console.log('\nPronto: ' + path.join(out, 'ForumQuiz.exe'));

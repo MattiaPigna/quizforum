@@ -47,7 +47,11 @@ async function main() {
 
   // avviato dall'app Windows: solo il server, niente finestre del browser
   if (headless) {
-    await startServer({ port: PORT, dataDir, staticDir });
+    const srv = await startServer({ port: PORT, dataDir, staticDir });
+    // quando l'app chiude il server, chiude anche il tunnel
+    const bye = () => { srv.close().finally(() => process.exit(0)); };
+    process.on('SIGTERM', bye);
+    process.on('SIGINT', bye);
     return;
   }
 
