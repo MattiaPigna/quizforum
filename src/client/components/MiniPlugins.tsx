@@ -5,6 +5,9 @@ import { TYPE_INFO } from '../../shared/types';
 import { serverNow } from '../lib/socket';
 import { useCountdown } from '../lib/theme';
 import { Avatar } from './common';
+import { lazy, Suspense } from 'react';
+// il motore 3D si carica solo sul maxischermo, quando serve
+const HorseRace3D = lazy(() => import('./three/HorseRace3D').then((x) => ({ default: x.HorseRace3D })));
 import {
   SimonShow, MarblesShow, AuctionShow, CardsShow, DuelShow, RatingShow, ClockShow, WebsiteShow,
   SimonPad, MarblesPad, AuctionPad, CardsPad, DuelPad, RatingPad, ClockPad,
@@ -86,36 +89,32 @@ type ShowProps = { s: HostState; m: any; header: (extra?: React.ReactNode) => Re
 
 function HorseShow({ s, m, header, winners }: ShowProps) {
   const horses: { name: string; pos: number; place: number; backers: number }[] = m.horses ?? [];
-  const race = m.stage === 'race' || m.stage === 'done';
+  const order = [...horses.map((h, i) => ({ ...h, i }))].sort((a, b) => (a.place || 99) - (b.place || 99) || b.pos - a.pos);
   return (
-    <div className="flex h-full flex-col">
-      {header(<div className="text-right text-[1.5vw] text-muted">{s.answeredCount} hanno scelto</div>)}
-      <div className="flex flex-1 flex-col justify-center gap-[0.8vh] px-[2vw]">
-        {horses.map((h, i) => (
-          <div key={i} className="relative h-[9vh] overflow-hidden rounded-xl" style={{ background: i % 2 ? '#2c6b2f' : '#327a35' }}>
-            <div className="absolute inset-y-0 right-[4%] w-[6px] bg-[repeating-linear-gradient(0deg,#fff_0_10px,#111_10px_20px)]" />
-            <div className="absolute left-[1vw] top-1/2 flex -translate-y-1/2 items-center gap-2 text-[1.4vw] font-bold text-white drop-shadow">
-              <span className="flex h-[2.4vw] w-[2.4vw] items-center justify-center rounded-full font-display" style={{ background: HORSE_COLORS[i] }}>{i + 1}</span>
-              {h.name}
-              {!race && <span className="text-[1.1vw] opacity-80">· {h.backers} tifosi</span>}
-            </div>
-            {race && (
-              <div className="absolute top-1/2 -translate-y-1/2 transition-[left] duration-100 ease-linear" style={{ left: `calc(${h.pos * 88 + 4}% - 3vw)` }}>
-                <span className="inline-block text-[5vh]" style={{ transform: 'scaleX(-1)' }}>🏇</span>
-              </div>
-            )}
-            {h.place > 0 && (
-              <div className="absolute right-[6%] top-1/2 -translate-y-1/2 rounded-full bg-black/60 px-3 font-display text-[1.6vw] text-white">{h.place}°</div>
-            )}
+    <div className="relative h-full overflow-hidden">
+      <Suspense fallback={<div className="absolute inset-0 flex items-center justify-center text-[2vw] text-muted">Caricamento pista…</div>}>
+        <HorseRace3D horses={horses} stage={m.stage} />
+      </Suspense>
+      {/* sovrimpressioni */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent pb-[3vw]">
+        {header(<div className="text-right text-[1.5vw] text-white drop-shadow">{s.answeredCount} hanno scelto</div>)}
+      </div>
+      <div className="pointer-events-none absolute left-[1.5vw] top-[9vw] flex w-[21vw] flex-col gap-[0.4vw]">
+        {(m.stage === 'choose' ? horses.map((h, i) => ({ ...h, i })) : order).map((h) => (
+          <div key={h.i} className="flex items-center gap-[0.6vw] rounded-xl bg-black/55 px-[0.8vw] py-[0.35vw] text-[1.25vw] font-bold text-white backdrop-blur transition-all">
+            {m.stage !== 'choose' && <span className="w-[2.2vw] font-display text-accent">{h.place ? h.place + '°' : ''}</span>}
+            <span className="flex h-[1.9vw] w-[1.9vw] items-center justify-center rounded-full font-display" style={{ background: HORSE_COLORS[h.i] }}>{h.i + 1}</span>
+            <span className="flex-1 truncate">{h.name}</span>
+            <span className="text-[1vw] opacity-75">{h.backers} 👥</span>
           </div>
         ))}
       </div>
-      <div className="p-[1.2vw] text-center">
-        {m.stage === 'choose' && <p className="text-[1.8vw]">Scegli il tuo cavallo vincente sul telefono!</p>}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-[1.5vw] pt-[4vw] text-center">
+        {m.stage === 'choose' && <p className="text-[2vw] font-bold text-white drop-shadow">Scegli il tuo cavallo vincente sul telefono!</p>}
         {m.stage === 'race' && <p className="pulse inline-block rounded-full bg-accent px-6 py-1 font-display text-[1.8vw]">Incoraggia il tuo cavallo! Tocca il telefono! 🐎</p>}
         {m.stage === 'done' && (
           <>
-            <p className="mb-2 font-display text-[2.2vw] text-accent">Vince {horses[m.winner]?.name}!</p>
+            <p className="anim-pop mb-2 font-display text-[3vw] text-accent drop-shadow">🏆 Vince {horses[m.winner]?.name}!</p>
             {winners}
           </>
         )}
