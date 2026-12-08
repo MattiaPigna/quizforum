@@ -1,8 +1,10 @@
 // Schermate dei Moduli Gioco (seconda parte): Simon, Lucky Marbles, Asta, Card Game, Duello,
 // Valutazione Performance, Orologio, Sito Web.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import type { HostState, PlayerState } from '../../shared/types';
 import { serverNow } from '../lib/socket';
+
+const Marbles3D = lazy(() => import('./three/Marbles3D').then((x) => ({ default: x.Marbles3D })));
 
 const LIGHT_COLORS = ['#e5484d', '#30a46c', '#3e63dd', '#f5a524', '#8e4ec6', '#12a594'];
 const LETTERS = 'ABCDEFG';
@@ -89,54 +91,23 @@ export function SimonShow({ s, m, header, winners }: ShowProps) {
 }
 
 export function MarblesShow({ s, m, header, winners }: ShowProps) {
-  const points: number[] = m.points ?? [];
-  const n = points.length;
-  const rows: number = m.rows ?? 10;
-  const [startAt, setStartAt] = useState<number | null>(null);
-  useEffect(() => { setStartAt(m.path ? performance.now() : null); }, [m.path ? m.path.join() : '']);
-  useTicker(startAt != null);
-  const DURATION = 4500;
-  let ball: { x: number; y: number } | null = null;
-  if (m.path && startAt != null) {
-    const t = Math.min(1, (performance.now() - startAt) / DURATION);
-    const f = t * (m.path.length - 1);
-    const i = Math.min(m.path.length - 2, Math.floor(f));
-    const k = f - i;
-    const x = m.path[i] + (m.path[i + 1] - m.path[i]) * k;
-    const bounce = Math.sin(k * Math.PI) * 0.015;
-    ball = { x, y: (f / (m.path.length - 1)) * 0.78 + 0.04 - bounce };
-  }
-  const landed = startAt != null && performance.now() - startAt >= DURATION;
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    if (!m.path) { setLanded(false); return; }
+    const t = window.setTimeout(() => setLanded(true), 4600);
+    return () => clearTimeout(t);
+  }, [m.path ? m.path.join() : '']);
   return (
-    <div className="flex h-full flex-col">
-      {header(<div className="text-right text-[1.6vw]">Round <b>{m.round}/{m.rounds}</b><div className="text-[1.3vw] text-muted">{s.answeredCount} previsioni</div></div>)}
-      <div className="relative mx-auto my-[1vh] aspect-[4/3] h-[68vh] rounded-3xl bg-gradient-to-b from-[#1d2b6b] to-[#0e1640] shadow-2xl">
-        {Array.from({ length: rows }, (_, r) =>
-          Array.from({ length: r + 3 }, (_, c) => {
-            const y = 0.08 + (r / rows) * 0.72;
-            const x = 0.5 + (c - (r + 2) / 2) * (0.8 / (rows + 2));
-            const zig = m.pattern === 'zigzag' && r % 2 ? 0.02 : 0;
-            return <div key={`${r}-${c}`} className="absolute h-[1.1vh] w-[1.1vh] -translate-x-1/2 rounded-full bg-white/70" style={{ left: `${(x + zig) * 100}%`, top: `${y * 100}%` }} />;
-          }),
-        )}
-        <div className="absolute inset-x-0 bottom-0 flex h-[16%]">
-          {points.map((p, i) => (
-            <div
-              key={i}
-              className="flex flex-1 flex-col items-center justify-center border-x border-white/20 text-white transition-colors"
-              style={{ background: landed && m.basket === i ? 'var(--fq-accent)' : 'rgba(255,255,255,.06)', color: landed && m.basket === i ? '#111' : undefined }}
-            >
-              <span className="font-display text-[2vw]">{LETTERS[i]}</span>
-              <span className="text-[1.2vw]">{p}</span>
-            </div>
-          ))}
-        </div>
-        {ball && <div className="absolute h-[3.4vh] w-[3.4vh] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-br from-white to-[#9ad] shadow-lg" style={{ left: `${ball.x * 100}%`, top: `${ball.y * 100}%` }} />}
+    <div className="relative h-full overflow-hidden">
+      <Suspense fallback={<div className="absolute inset-0 flex items-center justify-center text-[2vw] text-muted">Caricamento…</div>}>
+        <Marbles3D points={m.points ?? []} path={m.path} basket={m.basket} pattern={m.pattern ?? 'pyramid'} />
+      </Suspense>
+      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent pb-[3vw]">
+        {header(<div className="text-right text-[1.6vw] text-white">Round <b>{m.round}/{m.rounds}</b><div className="text-[1.3vw] opacity-80">{s.answeredCount} previsioni</div></div>)}
       </div>
-      <div className="min-h-[10vh] p-[0.6vw] text-center text-[1.8vw]">
-        {s.phase === 'reveal' ? (landed ? <><b className="text-accent">Cestello {LETTERS[m.basket]}!</b> {winners}</> : 'Vediamo dove va la biglia…') : 'Dove cadrà la biglia? Prevedi e vinci!'}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-[1vw] pt-[3vw] text-center text-[1.8vw] text-white">
+        {s.phase === 'reveal' ? (landed ? <><b className="anim-pop inline-block font-display text-[2.6vw] text-accent">Cestello {LETTERS[m.basket]}! {m.points?.[m.basket]} punti</b> {winners}</> : 'Vediamo dove va la biglia…') : 'Dove cadrà la biglia? Prevedi e vinci!'}
       </div>
-      <span className="hidden">{n}</span>
     </div>
   );
 }

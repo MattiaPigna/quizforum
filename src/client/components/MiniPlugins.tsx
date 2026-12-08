@@ -8,6 +8,9 @@ import { Avatar } from './common';
 import { lazy, Suspense } from 'react';
 // il motore 3D si carica solo sul maxischermo, quando serve
 const HorseRace3D = lazy(() => import('./three/HorseRace3D').then((x) => ({ default: x.HorseRace3D })));
+const Penalty3D = lazy(() => import('./three/Penalty3D').then((x) => ({ default: x.Penalty3D })));
+const Cups3D = lazy(() => import('./three/Cups3D').then((x) => ({ default: x.Cups3D })));
+const Loading3D = () => <div className="absolute inset-0 flex items-center justify-center text-[2vw] text-muted">Caricamento…</div>;
 import {
   SimonShow, MarblesShow, AuctionShow, CardsShow, DuelShow, RatingShow, ClockShow, WebsiteShow,
   SimonPad, MarblesPad, AuctionPad, CardsPad, DuelPad, RatingPad, ClockPad,
@@ -125,36 +128,37 @@ function HorseShow({ s, m, header, winners }: ShowProps) {
 
 function PenaltyShow({ s, m, header, winners }: ShowProps) {
   const reveal = s.phase === 'reveal' && m.outcome != null;
-  // posizioni della palla per zona (in % della porta)
-  const ballPos = [[22, 25], [78, 25], [22, 72], [78, 72], [108, -18], [50, 55]][m.outcome ?? 5];
+  const [shown, setShown] = useState(false);
+  // il risultato compare dopo l'animazione del tiro
+  useEffect(() => {
+    if (!reveal) { setShown(false); return; }
+    const t = window.setTimeout(() => setShown(true), 1700);
+    return () => clearTimeout(t);
+  }, [reveal, m.round]);
+  const labels = ['A', 'B', 'C', 'D', 'E fuori', 'F parato'];
   return (
-    <div className="flex h-full flex-col">
-      {header(<div className="text-right text-[1.6vw]">Tiro <b>{m.round}/{m.kicks}</b><div className="text-[1.3vw] text-muted">{s.answeredCount} previsioni</div></div>)}
-      <div className="flex flex-1 items-center justify-center">
-        <div className="relative h-[42vh] w-[56vw] rounded-t-md border-[1vw] border-b-0 border-white bg-[repeating-linear-gradient(45deg,rgba(255,255,255,.08)_0_12px,transparent_12px_24px)]">
-          {['A', 'B', 'C', 'D'].map((z, i) => (
-            <div key={z} className="absolute flex h-1/2 w-1/2 items-center justify-center border border-white/15 font-display text-[4vw] text-white/25" style={{ left: i % 2 ? '50%' : 0, top: i < 2 ? 0 : '50%' }}>
-              {z}
-              {reveal && m.counts && <span className="absolute bottom-2 right-3 text-[1.6vw] text-white/80">{m.counts[i]}</span>}
-            </div>
-          ))}
-          <div className="absolute bottom-0 left-1/2 -translate-x-1/2 text-[9vh] leading-none" style={{ transform: `translateX(-50%) ${reveal && m.outcome === 5 ? 'scale(1.15)' : ''}` }}>🧤</div>
-          <div
-            className="absolute text-[6vh] leading-none transition-all duration-700 ease-out"
-            style={reveal ? { left: `${ballPos[0]}%`, top: `${ballPos[1]}%`, transform: 'translate(-50%,-50%)' } : { left: '50%', top: '135%', transform: 'translate(-50%,-50%)' }}
-          >⚽</div>
-          <div className="absolute -right-[9vw] top-0 text-center text-[1.4vw] text-muted">E · fuori{reveal && m.counts && <div className="font-display text-white">{m.counts[4]}</div>}</div>
-          <div className="absolute -left-[9vw] top-0 text-center text-[1.4vw] text-muted">F · parato{reveal && m.counts && <div className="font-display text-white">{m.counts[5]}</div>}</div>
-        </div>
+    <div className="relative h-full overflow-hidden">
+      <Suspense fallback={<Loading3D />}>
+        <Penalty3D outcome={m.outcome} round={m.round} revealed={reveal} />
+      </Suspense>
+      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent pb-[3vw]">
+        {header(<div className="text-right text-[1.6vw] text-white">Tiro <b>{m.round}/{m.kicks}</b><div className="text-[1.3vw] opacity-80">{s.answeredCount} previsioni</div></div>)}
       </div>
-      <div className="min-h-[14vh] p-[1vw] text-center">
-        {reveal ? (
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-[1.2vw] pt-[4vw] text-center">
+        {reveal && shown ? (
           <>
-            <div className="anim-pop font-display text-[4vw]" style={{ color: m.goal ? 'var(--fq-correct)' : 'var(--fq-wrong)' }}>{m.goal ? m.goalText : m.missText}</div>
+            <div className="anim-pop font-display text-[4.5vw] drop-shadow" style={{ color: m.goal ? '#4dff5a' : '#ff5a5a' }}>{m.goal ? m.goalText : m.missText}</div>
+            {m.counts && (
+              <div className="mb-2 flex justify-center gap-[0.8vw] text-[1.3vw] text-white">
+                {labels.map((l, i) => (
+                  <span key={i} className="rounded-lg px-[0.7vw] py-[0.2vw]" style={{ background: i === m.outcome ? 'var(--fq-accent)' : 'rgba(0,0,0,.5)', color: i === m.outcome ? '#111' : undefined }}>{l}: <b>{m.counts[i]}</b></span>
+                ))}
+              </div>
+            )}
             {winners}
           </>
-        ) : (
-          <p className="text-[1.8vw]">Dove andrà a finire la palla? Scegli A, B, C, D, E o F sul telefono!</p>
+        ) : reveal ? null : (
+          <p className="text-[2vw] font-bold text-white drop-shadow">Dove andrà a finire la palla? Scegli A, B, C, D, E o F sul telefono!</p>
         )}
       </div>
     </div>
@@ -162,63 +166,22 @@ function PenaltyShow({ s, m, header, winners }: ShowProps) {
 }
 
 function CupsShow({ s, m, header, winners }: ShowProps) {
-  const n: number = m.cups ?? 3;
-  const swaps: [number, number][] = m.swaps ?? [];
-  const animating = m.stage === 'shuffle';
-  useTicker(animating);
-  // posizione (slot) di ogni coppetta, con interpolazione durante lo scambio in corso
-  const slotOf = Array.from({ length: n }, (_, i) => i); // coppetta i -> slot
-  let moving: { a: number; b: number; t: number } | null = null;
-  const doneSwaps = m.stage === 'show' ? 0 : animating ? Math.min(swaps.length, Math.floor((serverNow() - m.stageAt) / m.swapMs)) : swaps.length;
-  for (let k = 0; k < doneSwaps; k++) {
-    const [a, b] = swaps[k];
-    const ca = slotOf.indexOf(a);
-    const cb = slotOf.indexOf(b);
-    slotOf[ca] = b;
-    slotOf[cb] = a;
-  }
-  if (animating && doneSwaps < swaps.length) {
-    const t = ((serverNow() - m.stageAt) % m.swapMs) / m.swapMs;
-    moving = { a: swaps[doneSwaps][0], b: swaps[doneSwaps][1], t };
-  }
-  const ballCup = m.stage === 'show' ? m.ball : null; // all'inizio la pallina è visibile
-  const finalSlot = m.final;
-  const x = (slot: number) => ((slot + 0.5) / n) * 100;
   return (
-    <div className="flex h-full flex-col">
-      {header(<div className="text-right text-[1.6vw]">Round <b>{m.round}/{m.rounds}</b>{m.prize && <div className="text-[1.3vw] text-accent">🎁 {m.prize}</div>}</div>)}
-      <div className="relative mx-[8vw] flex-1">
-        <div className="absolute inset-x-0 bottom-[22%] h-[8%] rounded-full bg-black/30 blur-md" />
-        {Array.from({ length: n }, (_, cup) => {
-          let left = x(slotOf[cup]);
-          let lift = 0;
-          if (moving) {
-            const from = slotOf[cup];
-            if (from === moving.a || from === moving.b) {
-              const to = from === moving.a ? moving.b : moving.a;
-              const e = moving.t < 0.5 ? 2 * moving.t * moving.t : 1 - Math.pow(-2 * moving.t + 2, 2) / 2;
-              left = x(from) + (x(to) - x(from)) * e;
-              lift = Math.sin(moving.t * Math.PI) * (from === moving.a ? -8 : 8);
-            }
-          }
-          const slot = slotOf[cup];
-          const raised = (m.stage === 'show' && slot === m.ball) || (finalSlot != null && slot === finalSlot);
-          return (
-            <div key={cup} className="absolute bottom-[25%] -translate-x-1/2" style={{ left: `${left}%`, transform: `translate(-50%, ${lift}%)` }}>
-              <div className="relative flex flex-col items-center">
-                <div className="transition-transform duration-500" style={{ transform: raised ? 'translateY(-60%)' : undefined }}>
-                  <div className="h-[22vh] w-[11vw] rounded-t-[40%] rounded-b-md bg-gradient-to-b from-[#ff5a5a] to-[#a3121a] shadow-2xl" style={{ clipPath: 'polygon(15% 0, 85% 0, 100% 100%, 0 100%)' }} />
-                </div>
-                {(ballCup === slot || (finalSlot != null && finalSlot === slot)) && <div className="absolute bottom-0 h-[5vh] w-[5vh] rounded-full bg-gradient-to-br from-white to-[#ddd] shadow" />}
-                {m.stage === 'vote' || s.phase !== 'question' ? <div className="mt-2 font-display text-[3vw]">{slot + 1}</div> : <div className="mt-2 h-[4.5vw]" />}
-              </div>
-            </div>
-          );
-        })}
+    <div className="relative h-full overflow-hidden">
+      <Suspense fallback={<Loading3D />}>
+        <Cups3D m={m} phase={s.phase} />
+      </Suspense>
+      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent pb-[3vw]">
+        {header(<div className="text-right text-[1.6vw] text-white">Round <b>{m.round}/{m.rounds}</b>{m.prize && <div className="text-[1.3vw] text-accent">🎁 {m.prize}</div>}</div>)}
       </div>
-      <div className="min-h-[12vh] p-[1vw] text-center">
-        {s.phase === 'reveal' ? winners : (
-          <p className="text-[2vw]">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-[1.2vw] pt-[4vw] text-center">
+        {s.phase === 'reveal' ? (
+          <>
+            <div className="anim-pop mb-2 font-display text-[3vw] text-accent drop-shadow">La pallina era sotto la coppetta {(m.final ?? 0) + 1}!</div>
+            {winners}
+          </>
+        ) : (
+          <p className="text-[2vw] font-bold text-white drop-shadow">
             {m.stage === 'show' ? 'La pallina è qui… ora guarda attentamente!' : m.stage === 'shuffle' ? 'Ora guarda attentamente…' : `Sotto quale coppetta si trova la pallina? (${s.answeredCount} risposte)`}
           </p>
         )}
