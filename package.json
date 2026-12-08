@@ -15,7 +15,8 @@
     "app": "npm run build && electron .",
     "dist": "npm run build && electron-builder --win",
     "typecheck": "tsc --noEmit",
-    "loadtest": "node scripts/loadtest.mjs"
+    "loadtest": "node scripts/loadtest.mjs",
+    "exe": "node scripts/build-exe.mjs"
   },
   "build": {
     "appId": "it.forumquiz.app",
