@@ -15,6 +15,7 @@ import {
   SimonShow, MarblesShow, AuctionShow, CardsShow, DuelShow, RatingShow, ClockShow, WebsiteShow,
   SimonPad, MarblesPad, AuctionPad, CardsPad, DuelPad, RatingPad, ClockPad,
 } from './MiniPlugins2';
+import { SpotShow, SpotPad, MapShow, MapPad } from './MiniPlugins3';
 
 type SendFn = (m: any) => Promise<{ ok: boolean; error?: string }>;
 
@@ -84,6 +85,8 @@ export function PluginShow({ s }: { s: HostState }) {
     case 'rating': return <RatingShow s={s} m={m} header={header} />;
     case 'clock': return <ClockShow m={m} />;
     case 'website': return <WebsiteShow m={m} />;
+    case 'spot': return <SpotShow s={s} m={m} header={header} winners={winners} />;
+    case 'mappin': return <MapShow s={s} m={m} header={header} />;
     default: return null;
   }
 }
@@ -435,6 +438,8 @@ export function PluginPad({ state, send }: { state: PlayerState; send: SendFn })
     case 'duel': body = <DuelPad state={state} m={m} act={act} />; break;
     case 'rating': body = <RatingPad state={state} m={m} act={act} />; break;
     case 'clock': body = <ClockPad m={m} />; break;
+    case 'spot': body = <SpotPad state={state} m={m} act={act} />; break;
+    case 'mappin': body = <MapPad state={state} m={m} act={act} />; break;
     case 'website':
       body = wait('Guarda il maxischermo', 'Stiamo mostrando un sito web');
       break;
@@ -520,6 +525,8 @@ export function pluginResultTitle(type: string, correct: boolean | null): string
     cards: ['Hai indovinato!', 'Spiacente, sei fuori dal gioco!'],
     duel: ['Sei ancora in piedi!', 'Sei stato battuto!'],
     rating: ['Ecco il tuo voto!', 'Peccato!'],
+    spot: ['Bravo, occhio di falco!', 'Nessuna differenza trovata'],
+    mappin: ['Ci sei andato vicino!', 'Troppo lontano!'],
   };
   return (t[type] ?? ['Hai vinto!', 'Peccato!'])[correct ? 0 : 1];
 }

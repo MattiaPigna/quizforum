@@ -1,4 +1,4 @@
-// ForumQuiz.exe: avvia il server locale e apre Regia e Maxischermo in finestre di Edge.
+// ForumQuiz.exe: avvia il server locale e apre Regia e Studio in finestre di Edge (il Maxischermo si apre dalla Regia).
 // Non usa Electron: funziona con il solo Edge già presente in Windows.
 // Struttura della cartella:  ForumQuiz.exe · client\ (pagine) · data\ (quiz, profili, risultati)
 import path from 'node:path';
@@ -72,13 +72,14 @@ async function main() {
   console.log('');
   for (const ip of s.lanIps) console.log(`   Telefoni:  http://${ip}:${s.port}/play`);
   console.log('');
-  console.log('   Regia, Maxischermo e Studio si aprono da soli.');
+  console.log('   Regia e Studio si aprono da soli; il Maxischermo dalla Regia.');
   console.log('   NON chiudere questa finestra durante la serata:');
   console.log('   chiudendola si spegne il quiz.');
   console.log('');
 
-  openWindow(`${local}/regia?key=${s.hostKey}`, '1500,900');
-  setTimeout(() => openWindow(`${local}/show?key=${s.hostKey}`, '1280,720'), 700);
+  // all'avvio solo Regia e Studio: il Maxischermo si apre dalla Regia quando serve
+  openWindow(`${local}/editor?key=${s.hostKey}`, '1500,900');
+  setTimeout(() => openWindow(`${local}/regia?key=${s.hostKey}`, '1500,900'), 700);
 }
 
 main().catch((e) => {

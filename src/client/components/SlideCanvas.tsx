@@ -2,8 +2,10 @@
 // La stessa identica diapositiva viene usata nello Studio (modificabile) e sul maxischermo.
 import { useEffect, useRef, useState } from 'react';
 import type { QuestionType } from '../../shared/types';
-import { TYPE_INFO, RPS_EMOJI } from '../../shared/types';
+import { RPS_EMOJI, tfLabels, typeLabel, withUnit, VARIANTS, type Variant } from '../../shared/types';
 import { answerColor } from '../lib/theme';
+import { useLook } from '../lib/look';
+import { SlideForum } from './SlideForum';
 
 export const SLIDE_W = 1600;
 export const SLIDE_H = 900;
@@ -18,6 +20,9 @@ export interface SlideData {
   correct?: number;
   numericAnswer?: number;
   answerText?: string;
+  variant?: Variant;
+  unit?: string;
+  noOver?: boolean;
   bgColor1?: string;
   bgColor2?: string;
   bgImage?: string;
@@ -76,13 +81,19 @@ export function slideBackground(s: Pick<SlideData, 'bgColor1' | 'bgColor2' | 'bg
 }
 
 const GAME_ICON: Partial<Record<QuestionType, string>> = {
-  tap: '👆', reaction: '⚡', rps: `${RPS_EMOJI.R}${RPS_EMOJI.P}${RPS_EMOJI.S}`, draw: '🎲', buzzer: '🔴', scores: '🏆',
+  spot: '🔍', mappin: '📍', tap: '👆', reaction: '⚡', rps: `${RPS_EMOJI.R}${RPS_EMOJI.P}${RPS_EMOJI.S}`, draw: '🎲', buzzer: '🔴', scores: '🏆',
 };
 
-export function SlideCanvas({ slide, editable, onEdit, onPickImage, showCorrectMark, reveal, overlay, body, className, hideOptions }: SlideCanvasProps) {
+export function SlideCanvas(props: SlideCanvasProps) {
+  // stile grafico scelto nelle impostazioni
+  if (useLook().startsWith('forum')) return <SlideForum {...props} />;
+  return <SlideClassic {...props} />;
+}
+
+function SlideClassic({ slide, editable, onEdit, onPickImage, showCorrectMark, reveal, overlay, body, className, hideOptions }: SlideCanvasProps) {
   const s = slide;
   const hasOptions = s.type === 'choice' || s.type === 'fastest' || s.type === 'truefalse';
-  const options = s.type === 'truefalse' ? ['Vero', 'Falso'] : s.options;
+  const options = s.type === 'truefalse' ? tfLabels(s) : s.options;
   const showPicture = !!s.image || (editable && s.type !== 'scores');
   const layout = s.layout && s.layout !== 'auto' ? s.layout : showPicture ? 'list' : options.length > 2 ? 'grid' : 'list';
   const maxDist = Math.max(1, ...(reveal?.distribution ?? [1]));
@@ -212,9 +223,9 @@ export function SlideCanvas({ slide, editable, onEdit, onPickImage, showCorrectM
           <div className={`absolute left-[60px] right-[60px] flex items-center justify-center ${showPicture ? 'bottom-[40px] top-[700px]' : 'bottom-[50px] top-[260px]'}`}>
             {body ?? (
               <div className="text-center" style={textStyle}>
-                <div style={{ fontSize: showPicture ? 70 : 170 }}>{GAME_ICON[s.type] ?? '🔢'}</div>
-                {!showPicture && <div style={{ fontSize: 48, fontFamily: 'var(--fq-font-body)', opacity: 0.85 }}>{TYPE_INFO[s.type].label}</div>}
-                {editable && s.type === 'closest' && <div style={{ fontSize: 44, marginTop: 10 }}>Risposta esatta: {s.numericAnswer ?? '—'}</div>}
+                <div style={{ fontSize: showPicture ? 70 : 170 }}>{(s.variant && VARIANTS[s.variant]?.icon) || GAME_ICON[s.type] || '🔢'}</div>
+                {!showPicture && <div style={{ fontSize: 48, fontFamily: 'var(--fq-font-body)', opacity: 0.85 }}>{typeLabel(s)}</div>}
+                {editable && s.type === 'closest' && <div style={{ fontSize: 44, marginTop: 10 }}>Risposta esatta: {withUnit(s.numericAnswer, s.unit)}{s.noOver ? ' (senza superarlo)' : ''}</div>}
                 {editable && s.type === 'buzzer' && <div style={{ fontSize: 44, marginTop: 10 }}>Risposta: {s.answerText || '—'}</div>}
               </div>
             )}

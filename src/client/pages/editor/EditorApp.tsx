@@ -2,10 +2,13 @@
 // Struttura: ribbon in alto · miniature a sinistra · diapositiva al centro · proprietà a destra.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Question, QuestionType, Quiz, Settings } from '../../../shared/types';
-import { DEFAULT_SETTINGS, TIMED_TYPES, TYPE_INFO, PLUGIN_TYPES, MINI_CONFIG, miniDefaults, type PluginType, type MiniField } from '../../../shared/types';
+import { DEFAULT_SETTINGS, TIMED_TYPES, TYPE_INFO, PLUGIN_TYPES, MINI_CONFIG, VARIANTS, miniDefaults, tfLabels, typeLabel, type PluginType, type MiniField, type Variant, type ImgPoint } from '../../../shared/types';
 import { hostApi, getHostKey, hostUrl } from '../../lib/host';
 import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
+import { MarkedImage, Ring, Dot } from '../../components/MiniPlugins3';
 import { readSheet, rowsToQuestions, templateCsv } from '../../lib/sheet';
+import { ITALIA_MAP } from '../../../shared/italia';
+import { setLook } from '../../lib/look';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 let defaults = { time: DEFAULT_SETTINGS.defaultTime, points: DEFAULT_SETTINGS.defaultPoints };
@@ -17,7 +20,7 @@ const TYPE_ICON: Record<QuestionType, string> = {
   choice: '🔤', truefalse: '✔️', fastest: '⚡', buzzer: '🔴', closest: '🎯',
   tap: '👆', reaction: '⏱️', rps: '✊', draw: '🎲', info: '🪧', scores: '🏆',
   horse: '🐎', penalty: '⚽', cups: '🥤', wheel: '🎡', rope: '🪢', chrono: '⏲️',
-  simon: '🚦', marbles: '🔮', auction: '🔨', cards: '🃏', duel: '🤠', rating: '🎤', clock: '⏰', website: '🌐',
+  simon: '🚦', marbles: '🔮', auction: '🔨', cards: '🃏', duel: '🤠', rating: '🎤', clock: '⏰', website: '🌐', spot: '🔍', mappin: '📍',
 };
 
 function newQuestion(type: QuestionType = 'choice'): Question {
@@ -70,9 +73,37 @@ function newQuestion(type: QuestionType = 'choice'): Question {
       return { ...base, text: '', subtitle: '', timeLimit: 0, points: 0 };
     case 'scores':
       return { ...base, text: 'Classifica', timeLimit: 0, points: 0 };
+    case 'spot':
+      return { ...base, text: 'Trova le differenze!', timeLimit: 60, mini: miniDefaults('spot') };
+    case 'mappin':
+      return { ...base, text: 'Dove si trova questo posto?', timeLimit: 30, mini: miniDefaults('mappin') };
     default:
       return base;
   }
+}
+
+/** sfida a foto/notizie: una domanda vero-falso o più-vicino con scritte e regole proprie */
+function newVariant(v: Variant): Question {
+  const info = VARIANTS[v];
+  const q = newQuestion(info.base);
+  return applyVariant(q, v, true);
+}
+
+function applyVariant(s: Question, v: Variant, fresh = false): Question {
+  const info = VARIANTS[v];
+  const prev = s.variant;
+  s.type = info.base;
+  s.variant = v;
+  s.mini = undefined;
+  if (fresh || !s.text || (prev && s.text === VARIANTS[prev].text)) s.text = info.text;
+  if (info.base === 'truefalse') { s.correct = Math.min(s.correct, 1); s.options = []; }
+  if (info.base === 'closest') {
+    s.numericAnswer ??= 0;
+    s.unit = info.unit;
+    s.noOver = info.noOver;
+  }
+  if (!s.timeLimit) s.timeLimit = defaults.time;
+  return s;
 }
 
 async function uploadImage(file: File): Promise<string> {
@@ -102,7 +133,7 @@ export function EditorApp() {
   const load = useCallback(() => hostApi<Quiz[]>('/api/quizzes').then(setQuizzes).catch((e) => setError(e.message)), []);
   useEffect(() => {
     load();
-    hostApi<Settings>('/api/settings').then((st) => (defaults = { time: st.defaultTime, points: st.defaultPoints })).catch(() => {});
+    hostApi<Settings>('/api/settings').then((st) => { defaults = { time: st.defaultTime, points: st.defaultPoints }; setLook(st.graphicStyle); }).catch(() => {});
   }, [load]);
 
   if (!getHostKey() || error) return <div className="p-10 text-xl">{error || 'Apri lo Studio dalla regia.'}</div>;
@@ -233,9 +264,9 @@ function Studio({ initial, onClose }: { initial: Quiz; onClose: () => void }) {
     }
   }, [quiz]);
 
-  const addSlide = (type: QuestionType) => {
+  const addSlide = (type: QuestionType, variant?: Variant) => {
     const at = sel + 1;
-    update((d) => { d.questions.splice(at, 0, newQuestion(type)); });
+    update((d) => { d.questions.splice(at, 0, variant ? newVariant(variant) : newQuestion(type)); });
     setSel(at);
   };
   const duplicateSlide = () => {
@@ -412,12 +443,24 @@ function Studio({ initial, onClose }: { initial: Quiz; onClose: () => void }) {
               ))}
             </Group>
           ))}
+          {tab === 'insert' && (
+            <Group label="Sfide a foto e notizie">
+              {(Object.keys(VARIANTS) as Variant[]).map((v) => (
+                <Big key={v} icon={VARIANTS[v].icon} label={VARIANTS[v].label} title={VARIANTS[v].help} onClick={() => addSlide(VARIANTS[v].base, v)} />
+              ))}
+            </Group>
+          )}
 
           {tab === 'question' && q && (
             <>
               <Group label="Tipologia Domanda">
                 {(['choice', 'truefalse', 'fastest', 'buzzer', 'closest'] as QuestionType[]).map((t) => (
-                  <Big key={t} icon={TYPE_ICON[t]} label={TYPE_INFO[t].label} active={q.type === t} onClick={() => updateSlide((s) => changeType(s, t))} />
+                  <Big key={t} icon={TYPE_ICON[t]} label={TYPE_INFO[t].label} active={q.type === t && !q.variant} onClick={() => updateSlide((s) => changeType(s, t))} />
+                ))}
+              </Group>
+              <Group label="Sfide a foto e notizie">
+                {(Object.keys(VARIANTS) as Variant[]).map((v) => (
+                  <Big key={v} icon={VARIANTS[v].icon} label={VARIANTS[v].label} title={VARIANTS[v].help} active={q.variant === v} onClick={() => updateSlide((s) => changeType(s, `v:${v}`))} />
                 ))}
               </Group>
               {(q.type === 'choice' || q.type === 'fastest') && (
@@ -512,7 +555,7 @@ function Studio({ initial, onClose }: { initial: Quiz; onClose: () => void }) {
               />
               <div className="mt-2 text-center text-xs text-[#666]">
                 {q.hidden && <b className="mr-2 text-[#c00]">DIAPOSITIVA NASCOSTA ·</b>}
-                {TYPE_INFO[q.type].help}
+                {q.variant ? VARIANTS[q.variant].help : TYPE_INFO[q.type].help}
                 {ANSWER_TYPES.includes(q.type) && ' · Clicca sulla lettera per scegliere la risposta corretta.'}
               </div>
             </>
@@ -541,7 +584,17 @@ const BG_PRESETS: [string, string][] = [
   ['#0b0b1a', '#2a2a55'], ['#0b4f8a', '#11a3d6'], ['#4a3200', '#c98a00'],
 ];
 
-function changeType(s: Question, t: QuestionType) {
+/** t: un tipo, oppure "v:fact" ecc. per le sfide a foto e notizie */
+function changeType(s: Question, t: QuestionType | `v:${Variant}`) {
+  if (t.startsWith('v:')) { applyVariant(s, t.slice(2) as Variant); return; }
+  t = t as QuestionType;
+  if (s.variant) {
+    // si torna al tipo normale: via le scritte e le regole della sfida
+    if (s.text === VARIANTS[s.variant].text) s.text = '';
+    s.variant = undefined;
+    s.unit = undefined;
+    s.noOver = undefined;
+  }
   const fresh = newQuestion(t);
   s.type = t;
   if ((t === 'choice' || t === 'fastest') && s.options.length < 2) s.options = fresh.options;
@@ -663,7 +716,7 @@ function Thumbnails({ quiz, sel, onSelect, onAdd, onMove }: {
             </div>
             <div className={`relative min-w-0 flex-1 rounded-sm ${i === sel ? 'ring-[3px] ring-[#2b579a]' : 'ring-1 ring-black/15 hover:ring-[#7da2d6]'}`} style={{ opacity: x.hidden ? 0.45 : 1 }}>
               <SlideCanvas slide={x as SlideData} className="pointer-events-none aspect-video w-full" />
-              <span className="absolute bottom-0.5 left-0.5 rounded bg-black/55 px-1 text-[9px] text-white">{TYPE_INFO[x.type].label}</span>
+              <span className="absolute bottom-0.5 left-0.5 rounded bg-black/55 px-1 text-[9px] text-white">{typeLabel(x)}</span>
               {x.hidden && <span className="absolute right-0.5 top-0.5 rounded bg-[#c00] px-1 text-[9px] text-white">nascosta</span>}
             </div>
           </div>
@@ -676,7 +729,7 @@ function Thumbnails({ quiz, sel, onSelect, onAdd, onMove }: {
 
 // ---------------- pannello proprietà ----------------
 
-type PropKind = 'number' | 'toggle' | 'select' | 'text' | 'textarea' | 'optional-number' | 'image';
+type PropKind = 'number' | 'toggle' | 'select' | 'text' | 'textarea' | 'optional-number' | 'image' | 'custom';
 interface PropDef {
   section: string;
   label: string;
@@ -688,13 +741,21 @@ interface PropDef {
   placeholder?: string;
   suffix?: string;
   hint?: string;
+  /** kind 'custom': disegna il controllo */
+  render?: (q: Question, onChange: (fn: (s: Question) => void) => void) => React.ReactNode;
 }
 
 const is = (...t: QuestionType[]) => (q: Question) => t.includes(q.type);
 
 const PROPS: PropDef[] = [
   // Diapositiva
-  { section: 'Diapositiva', label: 'Tipo', kind: 'select', get: (q) => q.type, set: (q, v) => changeType(q, v), options: () => (Object.keys(TYPE_INFO) as QuestionType[]).map((t) => ({ value: t, label: `${TYPE_INFO[t].group} · ${TYPE_INFO[t].label}` })) },
+  {
+    section: 'Diapositiva', label: 'Tipo', kind: 'select', get: (q) => (q.variant ? `v:${q.variant}` : q.type), set: (q, v) => changeType(q, v),
+    options: () => [
+      ...(Object.keys(TYPE_INFO) as QuestionType[]).map((t) => ({ value: t, label: `${TYPE_INFO[t].group} · ${TYPE_INFO[t].label}` })),
+      ...(Object.keys(VARIANTS) as Variant[]).map((v) => ({ value: `v:${v}`, label: `Sfide a foto · ${VARIANTS[v].label}` })),
+    ],
+  },
   { section: 'Diapositiva', label: 'Modalità Mescola', kind: 'toggle', get: (q) => !!q.shuffle, set: (q, v) => { q.shuffle = v; }, when: is('choice', 'fastest'), hint: 'Ordine delle risposte casuale a ogni partita' },
   { section: 'Diapositiva', label: 'Diapositiva nascosta', kind: 'toggle', get: (q) => !!q.hidden, set: (q, v) => { q.hidden = v; }, hint: 'Non viene giocata durante lo show' },
   { section: 'Diapositiva', label: 'Note', kind: 'textarea', get: (q) => q.notes ?? '', set: (q, v) => { q.notes = v; }, hint: 'Visibili solo al presentatore in regia' },
@@ -706,8 +767,13 @@ const PROPS: PropDef[] = [
   { section: 'Tempistica', label: 'Nascondi il Countdown', kind: 'toggle', get: (q) => !!q.hideCountdown, set: (q, v) => { q.hideCountdown = v; }, when: (q) => TIMED_TYPES.includes(q.type) },
   { section: 'Tempistica', label: 'Tempo Auto Avanzamento', kind: 'optional-number', suffix: 's', placeholder: 'manuale', get: (q) => q.autoAdvance, set: (q, v) => { q.autoAdvance = v; }, when: is('info') },
   // Risposte
-  { section: 'Risposte', label: 'Risposta Corretta', kind: 'select', get: (q) => String(q.correct), set: (q, v) => { q.correct = Number(v); }, when: is('choice', 'fastest', 'truefalse'), options: (q) => (q.type === 'truefalse' ? ['Vero', 'Falso'] : q.options).map((o, i) => ({ value: String(i), label: `${'ABCDEF'[i]} · ${o || '(vuota)'}` })) },
+  { section: 'Risposte', label: 'Risposta Corretta', kind: 'select', get: (q) => String(q.correct), set: (q, v) => { q.correct = Number(v); }, when: is('choice', 'fastest', 'truefalse'), options: (q) => (q.type === 'truefalse' ? tfLabels(q) : q.options).map((o, i) => ({ value: String(i), label: `${'ABCDEF'[i]} · ${o || '(vuota)'}` })) },
   { section: 'Risposte', label: 'Risposta esatta (numero)', kind: 'number', get: (q) => q.numericAnswer ?? 0, set: (q, v) => { q.numericAnswer = v; }, when: is('closest') },
+  { section: 'Risposte', label: 'Unità di misura', kind: 'text', get: (q) => q.unit ?? '', set: (q, v) => { q.unit = String(v).slice(0, 12) || undefined; }, when: is('closest'), hint: 'Mostrata accanto al numero, es. € o km' },
+  { section: 'Risposte', label: 'Immagine a caso', kind: 'custom', when: (q) => q.variant === 'aireal', get: () => '', set: () => {}, hint: 'Pesca da Wikimedia Commons un\'immagine AI o una foto vera (serve internet solo adesso) e imposta da solo la risposta giusta',
+    render: (x, onChange) => <RandomAiButton q={x} onPick={(r) => onChange((s) => { s.image = r.image; s.correct = r.ai ? 0 : 1; s.credit = r.credit; s.notes = r.note; })} /> },
+  { section: 'Risposte', label: 'Crediti immagine', kind: 'text', when: (q) => !!q.image && (q.type === 'truefalse' || q.type === 'choice'), get: (q) => q.credit ?? '', set: (q, v) => { q.credit = String(v) || undefined; }, hint: 'Autore e licenza: compaiono in piccolo sul maxischermo solo alla rivelazione' },
+  { section: 'Risposte', label: 'Senza superarlo', kind: 'toggle', get: (q) => !!q.noOver, set: (q, v) => { q.noOver = v || undefined; }, when: is('closest'), hint: 'Vince chi si avvicina di più senza superare il valore giusto (come "Il prezzo è giusto")' },
   { section: 'Risposte', label: 'Risposta (per il presentatore)', kind: 'text', get: (q) => q.answerText ?? '', set: (q, v) => { q.answerText = v; }, when: is('buzzer') },
   { section: 'Risposte', label: 'Risposta Rivedibile', kind: 'toggle', get: (q) => !!q.revisable, set: (q, v) => { q.revisable = v; }, when: is('choice', 'truefalse', 'closest'), hint: 'Il giocatore può cambiare risposta finché il tempo non scade' },
   { section: 'Risposte', label: 'Numero Round', kind: 'number', get: (q) => q.rounds ?? 3, set: (q, v) => { q.rounds = Math.max(1, Math.min(10, v || 1)); }, when: is('rps') },
@@ -750,7 +816,7 @@ function PropertyPanel({ q, index, onChange, onImage }: { q: Question; index: nu
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <b>{TYPE_INFO[q.type].group === 'Domande' ? 'Domanda' : TYPE_INFO[q.type].group === 'Minigiochi' ? 'Modulo Gioco' : 'Tabellone'}</b>
-            <span className="rounded bg-[#e6eef9] px-1.5 text-[11px] text-[#2b579a]">{TYPE_INFO[q.type].label}</span>
+            <span className="rounded bg-[#e6eef9] px-1.5 text-[11px] text-[#2b579a]">{typeLabel(q)}</span>
           </div>
           <div className="truncate text-xs text-[#777]">{q.text || '—'} · n. {index + 1}</div>
         </div>
@@ -838,7 +904,8 @@ function PropRow({ p, q, onChange, onImage }: { p: PropDef; q: Question; onChang
       break;
     }
   }
-  const wide = p.kind === 'textarea' || p.kind === 'image';
+  if (p.kind === 'custom') control = p.render!(q, onChange);
+  const wide = p.kind === 'textarea' || p.kind === 'image' || p.kind === 'custom';
   return (
     <div className={`px-3 py-1.5 ${wide ? '' : 'flex items-center gap-2'}`} title={p.hint}>
       <span className={`text-[13px] text-[#333] ${wide ? 'mb-1 block' : 'w-[140px] shrink-0'}`}>{p.label}</span>
@@ -852,7 +919,12 @@ function PropRow({ p, q, onChange, onImage }: { p: PropDef; q: Question; onChang
 function miniProps(q: Question): PropDef[] {
   const fields = MINI_CONFIG[q.type];
   if (!fields) return [];
-  return fields.map((f: MiniField): PropDef => {
+  const extra: PropDef[] = q.type === 'mappin' ? [{
+    section: 'Modulo Gioco', label: 'Luogo a caso in Italia', kind: 'custom', hint: 'Pesca una foto vera di un posto italiano da Wikimedia Commons (serve internet solo adesso) e segna da solo il punto giusto sulla mappa dell\'Italia',
+    get: () => '', set: () => {},
+    render: (x, onChange) => <RandomPlaceButton q={x} onPick={(r) => onChange((s) => { s.image = r.image; s.mini = { ...(s.mini ?? {}), map: r.map, kmWidth: r.kmWidth, target: r.target, place: r.place, credit: r.credit }; })} />,
+  }] : [];
+  return [...extra, ...fields.map((f: MiniField): PropDef => {
     const get = (x: Question) => (x.mini ?? {})[f.key] ?? f.def;
     const set = (x: Question, v: unknown) => { x.mini = { ...(x.mini ?? {}), [f.key]: v }; };
     switch (f.kind) {
@@ -864,8 +936,147 @@ function miniProps(q: Question): PropDef[] {
         return { section: 'Modulo Gioco', label: f.label, kind: 'select', hint: f.hint, get: (x) => String(get(x)), set, options: () => f.options ?? [] };
       case 'list':
         return { section: 'Modulo Gioco', label: f.label, kind: 'textarea', hint: f.hint, get: (x) => (get(x) as string[]).join('\n'), set: (x, v) => set(x, String(v).split('\n')) };
+      case 'image':
+        return {
+          section: 'Modulo Gioco', label: f.label, kind: 'custom', hint: f.hint, get, set,
+          render: (x, onChange) => <MiniImageField value={String(get(x) || '')} onSet={(url) => onChange((s) => set(s, url))} />,
+        };
+      case 'spots':
+      case 'pin': {
+        const srcOf = (x: Question) => (f.of === 'image' || !f.of ? x.image : String((x.mini ?? {})[f.of] || '')) || '';
+        return {
+          section: 'Modulo Gioco', label: f.label, kind: 'custom', hint: f.hint, get, set,
+          render: (x, onChange) => (
+            <PointsField
+              src={srcOf(x)}
+              single={f.kind === 'pin'}
+              value={f.kind === 'pin' ? (get(x) ? [get(x) as ImgPoint] : []) : ((get(x) as ImgPoint[]) ?? [])}
+              radius={f.kind === 'spots' ? Number((x.mini ?? {}).radius ?? 7) / 100 : 0.012}
+              onSet={(pts) => onChange((s) => set(s, f.kind === 'pin' ? pts[0] ?? null : pts))}
+            />
+          ),
+        };
+      }
       default:
         return { section: 'Modulo Gioco', label: f.label, kind: 'text', hint: f.hint, get: (x) => String(get(x) ?? ''), set };
     }
-  });
+    })];
+}
+
+// ---------------- immagini e punti dei Moduli Gioco ----------------
+
+/** AI o realtà?: pesca un'immagine a caso (AI o vera) */
+function RandomAiButton({ q, onPick }: { q: Question; onPick: (r: { image: string; ai: boolean; credit: string; note: string }) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async () => {
+    setBusy(true); setErr('');
+    try { onPick(await hostApi('/api/random-aireal', { method: 'POST' })); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Errore'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div>
+      <button disabled={busy} className="w-full rounded border border-[#2b579a] bg-[#eef3fa] px-2 py-1 text-xs font-bold text-[#2b579a] hover:bg-[#dde8f6] disabled:opacity-60" onClick={go}>
+        {busy ? '⏳ Cerco un\'immagine…' : q.image ? '🎲 Cambia immagine a caso' : '🎲 Immagine a caso'}
+      </button>
+      {err && <span className="mt-1 block text-[11px] text-[#c00]">{err}</span>}
+    </div>
+  );
+}
+
+interface RandomPlace { image: string; map: string; kmWidth: number; target: ImgPoint & { a: number }; place: string; credit: string }
+
+/** Indovina il luogo: pesca una foto a caso in Italia e prepara mappa, punto giusto, nome e crediti */
+function RandomPlaceButton({ q, onPick }: { q: Question; onPick: (r: RandomPlace) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async () => {
+    const map = String((q.mini ?? {}).map || '');
+    if (map && map !== ITALIA_MAP && !confirm('Questa domanda usa una mappa tua: il luogo a caso la sostituisce con la mappa dell\'Italia. Continuare?')) return;
+    setBusy(true); setErr('');
+    try { onPick(await hostApi<RandomPlace>('/api/random-place', { method: 'POST' })); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Errore'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div>
+      <button disabled={busy} className="w-full rounded border border-[#2b579a] bg-[#eef3fa] px-2 py-1 text-xs font-bold text-[#2b579a] hover:bg-[#dde8f6] disabled:opacity-60" onClick={go}>
+        {busy ? '⏳ Cerco un posto…' : q.image ? '🎲 Cambia luogo a caso' : '🎲 Luogo a caso'}
+      </button>
+      {err && <span className="mt-1 block text-[11px] text-[#c00]">{err}</span>}
+    </div>
+  );
+}
+
+function MiniImageField({ value, onSet }: { value: string; onSet: (url: string) => void }) {
+  const browse = async () => {
+    const f = await pickFile();
+    if (!f) return;
+    try { onSet(await uploadImage(f)); } catch (e) { alert(e instanceof Error ? e.message : 'Errore upload'); }
+  };
+  return (
+    <div className="flex items-center gap-1">
+      {value ? <img src={value} className="h-8 w-12 rounded object-cover" alt="" /> : <span className="text-xs text-[#999]">nessuna</span>}
+      <button className="ml-auto rounded border border-[#ccc] px-2 py-0.5 text-xs hover:bg-[#eef3fa]" onClick={browse}>Sfoglia…</button>
+      {!!value && <button className="rounded border border-[#ccc] px-2 py-0.5 text-xs hover:bg-[#fdecec]" onClick={() => onSet('')}>✕</button>}
+    </div>
+  );
+}
+
+/** riepilogo dei punti segnati + pulsante che apre la foto grande per segnarli */
+function PointsField({ src, single, value, radius, onSet }: { src: string; single: boolean; value: ImgPoint[]; radius: number; onSet: (pts: ImgPoint[]) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!src) return <span className="text-xs text-[#c00]">Prima carica la foto qui sopra</span>;
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`text-xs ${value.length ? 'text-[#2e7d32]' : 'text-[#c00]'}`}>
+        {single ? (value.length ? 'Punto segnato ✓' : 'Nessun punto segnato') : `${value.length} ${value.length === 1 ? 'differenza segnata' : 'differenze segnate'}`}
+      </span>
+      <button className="ml-auto rounded border border-[#2b579a] bg-[#eef3fa] px-2 py-0.5 text-xs font-bold text-[#2b579a] hover:bg-[#dde8f6]" onClick={() => setOpen(true)}>
+        {single ? '📍 Segna sulla mappa…' : '🔍 Segna sulla foto…'}
+      </button>
+      {open && <MarkerDialog src={src} single={single} initial={value} radius={radius} onClose={() => setOpen(false)} onSave={(p) => { onSet(p); setOpen(false); }} />}
+    </div>
+  );
+}
+
+function MarkerDialog({ src, single, initial, radius, onClose, onSave }: {
+  src: string; single: boolean; initial: ImgPoint[]; radius: number; onClose: () => void; onSave: (p: ImgPoint[]) => void;
+}) {
+  const [pts, setPts] = useState<ImgPoint[]>(initial);
+  const [aspect, setAspect] = useState(0.75);
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => setAspect(img.naturalHeight / Math.max(1, img.naturalWidth));
+    img.src = src;
+  }, [src]);
+  const tap = (p: { x: number; y: number }) => {
+    const pt = { x: +p.x.toFixed(4), y: +p.y.toFixed(4), a: +aspect.toFixed(4) };
+    if (single) return setPts([pt]);
+    // clic su un cerchio già segnato: lo toglie
+    const hit = pts.findIndex((d) => Math.hypot(d.x - p.x, (d.y - p.y) * aspect) <= Math.max(radius, 0.02));
+    if (hit >= 0) setPts(pts.filter((_, i) => i !== hit));
+    else setPts([...pts, pt]);
+  };
+  // l'altezza della foto rispetto alla larghezza va salvata su ogni punto (serve al server per le distanze)
+  const save = () => onSave(pts.map((d) => ({ ...d, a: +aspect.toFixed(4) })));
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#101018]/95 p-6" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="mb-3 flex items-center gap-3 text-white">
+        <b className="text-lg">{single ? 'Clicca sulla mappa nel punto giusto' : 'Clicca sulla foto dove sono le differenze'}</b>
+        <span className="text-sm opacity-80">{single ? 'Un nuovo clic sposta il punto.' : `Clicca su un cerchio per toglierlo · ${pts.length} segnate`}</span>
+        <div className="ml-auto flex gap-2">
+          {!single && <button className="rounded bg-white/15 px-3 py-1.5 text-sm hover:bg-white/25" onClick={() => setPts([])}>Cancella tutto</button>}
+          <button className="rounded bg-white/15 px-3 py-1.5 text-sm hover:bg-white/25" onClick={onClose}>Annulla</button>
+          <button className="rounded bg-[#2e9e3e] px-4 py-1.5 text-sm font-bold hover:bg-[#33b045]" onClick={save}>Fatto</button>
+        </div>
+      </div>
+      <MarkedImage src={src} className="min-h-0 flex-1 cursor-crosshair" onTap={tap}>
+        {single
+          ? pts[0] && <Dot p={pts[0]} color="#e5484d" size={22} star />
+          : pts.map((d, i) => <Ring key={i} p={d} r={radius} color="#ffcc00" thick={3} label={i + 1} />)}
+      </MarkedImage>
+    </div>
+  );
 }

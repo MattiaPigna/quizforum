@@ -1,11 +1,11 @@
 // Pagina del telefono: login personale (nickname + PIN) e pulsantiera.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import type { PlayerState, RpsMove, ServerMessage } from '../../../shared/types';
-import { RPS_EMOJI, RPS_LABEL, PLUGIN_TYPES, type PluginType } from '../../../shared/types';
+import { RPS_EMOJI, RPS_LABEL, PLUGIN_TYPES, withUnit, type PluginType } from '../../../shared/types';
 import { PluginPad, pluginResultTitle } from '../../components/MiniPlugins';
 import { useGameSocket, serverNow } from '../../lib/socket';
 import { answerColor, ANSWER_SHAPES } from '../../lib/theme';
-import { TimerBar, TYPE_LABEL } from '../../components/common';
+import { TimerBar, typeLabel } from '../../components/common';
 
 interface Me { id: string; nickname: string }
 
@@ -238,7 +238,7 @@ function GameScreen({ me, onLogout }: { me: Me; onLogout: () => void }) {
         ) : state.phase === 'intro' && q ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
             <p className="text-muted">{q.index + 1} di {q.total}</p>
-            <div className="anim-pop font-display text-3xl text-accent">{TYPE_LABEL[q.type]}</div>
+            <div className="anim-pop font-display text-3xl text-accent">{typeLabel(q)}</div>
             <p className="text-lg">Preparati…</p>
           </div>
         ) : q && PLUGIN_TYPES.includes(q.type as PluginType) && ['question', 'closed', 'reveal'].includes(state.phase) && !state.result ? (
@@ -295,7 +295,7 @@ function QuestionPad({
     <div className="mb-4">
       <div className="mb-2 flex justify-between text-sm text-muted">
         <span>Domanda {q.index + 1}/{q.total}</span>
-        <span>{TYPE_LABEL[q.type]}</span>
+        <span>{typeLabel(q)}</span>
       </div>
       <TimerBar endsAt={state.endsAt} paused={state.paused} remainingMs={state.remainingMs} total={q.timeLimit} />
       {state.paused && <p className="mt-2 text-center text-sm text-accent">In pausa</p>}
@@ -355,14 +355,20 @@ function QuestionPad({
           className="flex flex-1 flex-col justify-center gap-4"
           onSubmit={(e) => { e.preventDefault(); if (num.trim()) onAnswer(num.trim()); }}
         >
-          <p className="text-center text-muted">Scrivi un numero: vince chi si avvicina di più</p>
-          <input
-            className="input text-center font-display text-4xl"
-            inputMode="decimal"
-            value={num}
-            autoFocus
-            onChange={(e) => setNum(e.target.value.replace(/[^\d.,-]/g, '').slice(0, 15))}
-          />
+          <p className="text-center text-muted">
+            {q.variant === 'year' ? 'Scrivi l\'anno' : q.variant === 'price' ? 'Scrivi il prezzo' : 'Scrivi un numero'}: vince chi si avvicina di più
+            {q.noOver && <b className="block text-white">senza superarlo!</b>}
+          </p>
+          <div className="flex items-center gap-2">
+            <input
+              className="input min-w-0 flex-1 text-center font-display text-4xl"
+              inputMode={q.variant === 'year' ? 'numeric' : 'decimal'}
+              value={num}
+              autoFocus
+              onChange={(e) => setNum(e.target.value.replace(/[^\d.,-]/g, '').slice(0, 15))}
+            />
+            {q.unit && <span className="font-display text-3xl">{q.unit}</span>}
+          </div>
           <button className="btn btn-accent py-4 text-xl" disabled={!num.trim()}>Invia</button>
           {err}
         </form>
@@ -440,7 +446,7 @@ function MiniHeader({ state }: { state: PlayerState }) {
   return (
     <div className="mb-4">
       <div className="mb-2 flex justify-between text-sm text-muted">
-        <span>{TYPE_LABEL[q.type]}</span>
+        <span>{typeLabel(q)}</span>
         {q.type === 'rps' && <span>Round {state.mini?.rpsRound ?? 1}/{q.rounds ?? 3}</span>}
       </div>
       {q.type !== 'reaction' && <TimerBar endsAt={state.endsAt} paused={state.paused} remainingMs={state.remainingMs} total={q.timeLimit} />}

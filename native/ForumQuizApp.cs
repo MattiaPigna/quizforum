@@ -1,5 +1,5 @@
 // ForumQuiz.exe - applicazione Windows (WinForms + WebView2).
-// Avvia il server nascosto (ForumQuizServer.exe) e apre le finestre Regia, Maxischermo e Studio.
+// Avvia il server nascosto (ForumQuizServer.exe) e apre Regia e Studio; il Maxischermo si apre dal pulsante in Regia.
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -67,7 +67,8 @@ namespace ForumQuiz
                     if (r != DialogResult.Yes) e.Cancel = true;
                 };
                 Regia.FormClosed += (s, e) => { StopServer(); Application.Exit(); };
-                Regia.Shown += (s, e) => { splash.Close(); OpenShow(); };
+                // all'avvio solo Regia e Studio: il Maxischermo si apre dalla Regia quando serve
+                Regia.Shown += (s, e) => { splash.Close(); OpenStudio(); Regia.Activate(); };
                 Application.Run(Regia);
             }
         }

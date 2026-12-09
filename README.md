@@ -23,7 +23,9 @@ Quiz dal vivo per serate ed eventi: il **maxischermo** mostra le domande, i gioc
 | Vero o falso | Come sopra |
 | Fastest finger | Vince solo il primo che risponde giusto |
 | Buzzer | Il primo che preme risponde a voce; la regia giudica. Se sbaglia: penalità e tocca al successivo |
-| Più vicino vince | Numero libero; i 3 più vicini prendono 100% / 60% / 30% |
+| Più vicino vince | Numero libero; i 3 più vicini prendono 100% / 60% / 30%. Facoltativi: unità (es. €) e regola "senza superarlo" |
+
+Sfide a foto e notizie (varianti delle domande): **Fatto o fake?**, **AI o realtà?**, **Indovina l'anno**, **Quanto costa?**. Minigiochi a tocco su immagine: **Trova le differenze** e **Indovina il luogo** (puntino su una mappa caricata, funziona offline). Dettagli in `docs/minigiochi.md`.
 
 ## Sicurezza e affidabilità
 

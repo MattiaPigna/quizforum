@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { useCountdown } from '../lib/theme';
 import { TYPE_INFO } from '../../shared/types';
+export { typeLabel } from '../../shared/types';
 
 export function Qr({ text, size = 240 }: { text: string; size?: number }) {
   const [src, setSrc] = useState('');

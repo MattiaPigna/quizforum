@@ -1,10 +1,11 @@
 // Regia: il pannello del presentatore.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostCommand, HostState, PlayerPublic, Question, Quiz, ServerMessage, Settings } from '../../../shared/types';
-import { DEFAULT_SETTINGS, SCORED_TYPES } from '../../../shared/types';
+import { DEFAULT_SETTINGS, GRAPHIC_STYLES, SCORED_TYPES, tfLabels, withUnit } from '../../../shared/types';
+import { setLook } from '../../lib/look';
 import { useGameSocket } from '../../lib/socket';
 import { getHostKey, hostApi, hostUrl } from '../../lib/host';
-import { Avatar, Qr, TimerNumber, TYPE_LABEL } from '../../components/common';
+import { Avatar, Qr, TimerNumber, typeLabel } from '../../components/common';
 
 const PHASE_LABEL: Record<string, string> = {
   idle: 'Nessun quiz caricato',
@@ -24,7 +25,7 @@ export function RegiaApp() {
   const [tab, setTab] = useState<'game' | 'users' | 'settings'>('game');
   const [toast, setToast] = useState('');
   const onMessage = useCallback((m: ServerMessage) => {
-    if (m.t === 'host_state') setState(m.state);
+    if (m.t === 'host_state') { setState(m.state); setLook(m.state.settings.graphicStyle); }
   }, []);
   const { status, send } = useGameSocket(`role=regia&key=${encodeURIComponent(key)}`, onMessage);
 
@@ -138,9 +139,11 @@ function Panel({ title, children, right, className = '' }: { title: string; chil
 function solutionOf(q?: Question): string {
   if (!q) return '';
   switch (q.type) {
-    case 'closest': return String(q.numericAnswer ?? '');
+    case 'closest': return withUnit(q.numericAnswer, q.unit) + (q.noOver ? ' (senza superarlo)' : '');
     case 'buzzer': return q.answerText ?? '';
-    case 'truefalse': return q.correct === 0 ? 'Vero' : 'Falso';
+    case 'truefalse': return tfLabels(q)[q.correct === 0 ? 0 : 1];
+    case 'spot': return `${(q.mini?.diffs as unknown[] | undefined)?.length ?? 0} differenze`;
+    case 'mappin': return String(q.mini?.place || 'il punto segnato sulla mappa');
     case 'choice':
     case 'fastest': return q.options[q.correct] ?? '';
     default: return '';
@@ -223,7 +226,7 @@ function GamePanel({ state, quizzes, quiz, cmd }: { state: HostState; quizzes: Q
       {q && state.phase !== 'lobby' && (
         <div className="mb-4 rounded-xl bg-app p-4">
           <div className="mb-1 flex justify-between text-sm text-muted">
-            <span>{q.index + 1}/{q.total} · {TYPE_LABEL[q.type]}</span>
+            <span>{q.index + 1}/{q.total} · {typeLabel(q)}</span>
             {state.phase === 'question' && type !== 'draw' && (
               <span className="font-display text-lg">
                 <TimerNumber endsAt={state.endsAt} paused={state.paused} remainingMs={state.remainingMs} /> s
@@ -345,14 +348,14 @@ function RunningOrder({ state, quiz, cmd }: { state: HostState; quiz?: Quiz; cmd
             <div key={q.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? 'bg-accent' : i < cur ? 'opacity-50' : ''}`}>
               <span className="w-6 text-right text-xs tabular-nums">{i + 1}</span>
               <div className="min-w-0 flex-1">
-                <div className={`text-[11px] ${active ? '' : 'text-muted'}`}>{TYPE_LABEL[q.type]}</div>
+                <div className={`text-[11px] ${active ? '' : 'text-muted'}`}>{typeLabel(q)}</div>
                 <div className="truncate text-sm font-bold">{q.text || '—'}</div>
               </div>
               {!active && state.phase !== 'final' && (
                 <button
                   className="btn px-2 py-1 text-xs"
                   title="Vai a questa slide"
-                  onClick={() => confirm(`Saltare a "${q.text || TYPE_LABEL[q.type]}"?`) && cmd({ cmd: 'goto', index: i })}
+                  onClick={() => confirm(`Saltare a "${q.text || typeLabel(q)}"?`) && cmd({ cmd: 'goto', index: i })}
                 >
                   Vai
                 </button>
@@ -545,6 +548,11 @@ function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: () => 
         <Panel title="🎉 Serata">
           <div className="grid gap-4">
             {text('eventName', 'Nome della serata', 'Compare sul maxischermo e sui telefoni')}
+            <Field label="Stile grafico" hint="Aspetto delle diapositive sul maxischermo e nello Studio">
+              <select className="input" value={s.graphicStyle} onChange={(e) => set('graphicStyle', e.target.value as never)}>
+                {GRAPHIC_STYLES.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+              </select>
+            </Field>
             <div className="grid grid-cols-2 gap-3">
               {text('wifiSsid', 'Wi-Fi: nome rete', 'Se compilato, il maxischermo mostra il QR del Wi-Fi')}
               {text('wifiPassword', 'Wi-Fi: password')}

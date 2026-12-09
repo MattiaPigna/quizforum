@@ -13,6 +13,8 @@ import { CardGame } from './cards';
 import { Duel } from './duel';
 import { Rating } from './rating';
 import { Clock, Website } from './screens';
+import { SpotDiff } from './spot';
+import { MapPin } from './mappin';
 
 export function createMiniGame(type: PluginType, ctx: MiniCtx): MiniGame {
   switch (type) {
@@ -30,6 +32,8 @@ export function createMiniGame(type: PluginType, ctx: MiniCtx): MiniGame {
     case 'rating': return new Rating(ctx);
     case 'clock': return new Clock(ctx);
     case 'website': return new Website(ctx);
+    case 'spot': return new SpotDiff(ctx);
+    case 'mappin': return new MapPin(ctx);
   }
 }
 

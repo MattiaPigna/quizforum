@@ -1,7 +1,7 @@
 // Maxischermo (proiettore): quello che vede il pubblico.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostState, ServerMessage } from '../../../shared/types';
-import { RPS_EMOJI, RPS_LABEL } from '../../../shared/types';
+import { RPS_EMOJI, RPS_LABEL, withUnit } from '../../../shared/types';
 import { SlideCanvas, type SlideData } from '../../components/SlideCanvas';
 import { PluginShow } from '../../components/MiniPlugins';
 import { PLUGIN_TYPES, type PluginType } from '../../../shared/types';
@@ -11,7 +11,10 @@ import { serverNow } from '../../lib/socket';
 import { useGameSocket } from '../../lib/socket';
 import { getHostKey } from '../../lib/host';
 import { answerColor, ANSWER_SHAPES } from '../../lib/theme';
-import { Avatar, Qr, RankDelta, TimerBar, TimerNumber, TYPE_LABEL, wifiQrText } from '../../components/common';
+import { setLook, useLook } from '../../lib/look';
+import { ForumTopPills } from '../../components/SlideForum';
+import { ForumIdle, ForumLobby, ForumGameCover, ForumLeaderboard, ForumPodium, ForumGameFrame, ForumWipe } from './ForumScreens';
+import { Avatar, Qr, RankDelta, TimerBar, TimerNumber, typeLabel, wifiQrText } from '../../components/common';
 
 export function ShowApp() {
   const [state, setState] = useState<HostState | null>(null);
@@ -21,6 +24,8 @@ export function ShowApp() {
   }, []);
   const { status } = useGameSocket(`role=show&key=${encodeURIComponent(key)}`, onMessage);
   useShowSounds(state);
+  useEffect(() => setLook(state?.settings.graphicStyle), [state?.settings.graphicStyle]);
+  const forum = useLook().startsWith('forum');
   const [needClick, setNeedClick] = useState(false);
   useEffect(() => {
     const id = window.setInterval(() => setNeedClick(audioBlocked()), 1000);
@@ -31,8 +36,8 @@ export function ShowApp() {
     return <div className="flex h-full items-center justify-center text-2xl">Chiave regia non valida: apri il maxischermo dalla regia.</div>;
   }
   return (
-    <div className="stage-bg relative flex h-full flex-col overflow-hidden" onDoubleClick={() => document.documentElement.requestFullscreen?.()}>
-      {state ? <ShowStage s={state} /> : <div className="m-auto text-2xl text-muted">Connessione…</div>}
+    <div className={`${forum ? '' : 'stage-bg '}relative flex h-full flex-col overflow-hidden`} style={forum ? { background: '#fbf8f3' } : undefined} onDoubleClick={() => document.documentElement.requestFullscreen?.()}>
+      {state ? (forum ? <ForumStage s={state} /> : <ShowStage s={state} />) : <div className="m-auto text-2xl text-muted">Connessione…</div>}
       {state?.overlay && <OverlayView s={state} />}
       {status !== 'open' && <div className="absolute right-4 top-4 rounded-lg bg-wrong px-3 py-1 text-sm font-bold">Riconnessione…</div>}
       {needClick && state?.settings.soundEnabled && (
@@ -74,6 +79,36 @@ function ShowStage({ s }: { s: HostState }) {
     case 'final':
       return <Podium s={s} />;
   }
+}
+
+/** stile Forum: schermate animate, minigiochi in cornice e tendina a ogni cambio di schermata */
+function ForumStage({ s }: { s: HostState }) {
+  const screen = ['idle', 'lobby', 'leaderboard', 'final'].includes(s.phase) ? s.phase : `q${s.question?.index ?? 0}`;
+  const [wipe, setWipe] = useState<string | null>(null);
+  const last = useRef(screen);
+  useEffect(() => {
+    if (screen === last.current) return;
+    last.current = screen;
+    setWipe(screen);
+    const id = window.setTimeout(() => setWipe(null), 1000);
+    return () => clearTimeout(id);
+  }, [screen]);
+  const t = s.question?.type;
+  const isGame = !!t && (PLUGIN_TYPES.includes(t as PluginType) || ['tap', 'reaction', 'rps', 'draw'].includes(t));
+  let body: React.ReactNode;
+  if (s.phase === 'idle') body = <ForumIdle s={s} />;
+  else if (s.phase === 'lobby') body = <ForumLobby s={s} />;
+  else if (s.phase === 'leaderboard') body = <ForumLeaderboard s={s} />;
+  else if (s.phase === 'final') body = <ForumPodium s={s} />;
+  else if (s.phase === 'intro' && isGame) body = <ForumGameCover s={s} />;
+  else if (isGame) body = <ForumGameFrame><ShowStage s={s} /></ForumGameFrame>;
+  else body = <ShowStage s={s} />;
+  return (
+    <>
+      {body}
+      {wipe && <ForumWipe key={wipe} />}
+    </>
+  );
 }
 
 function JoinFooter({ s }: { s: HostState }) {
@@ -141,7 +176,7 @@ function Intro({ s }: { s: HostState }) {
   return (
     <div className="m-auto flex max-w-[80vw] flex-col items-center gap-[2vw] text-center">
       <div className="anim-up text-[2vw] text-muted">{q.index + 1} di {q.total}</div>
-      <div className="anim-pop rounded-full bg-accent px-[2vw] py-[0.6vw] font-display text-[2vw]">{TYPE_LABEL[q.type]}</div>
+      <div className="anim-pop rounded-full bg-accent px-[2vw] py-[0.6vw] font-display text-[2vw]">{typeLabel(q)}</div>
       <h1 className="anim-up font-display text-[4.2vw] leading-tight" style={{ animationDelay: '.15s' }}>{q.text}</h1>
     </div>
   );
@@ -156,10 +191,11 @@ function SlideHud({ s }: { s: HostState }) {
   const q = s.question!;
   const ms = useCountdown(s.endsAt, s.paused, s.remainingMs);
   const total = q.timeLimit * 1000;
+  if (useLook().startsWith('forum')) return <ForumHud s={s} ms={ms} total={total} />;
   return (
     <>
       <div className="absolute left-[24px] top-[14px] text-[22px] font-bold text-white/80" style={{ textShadow: '0 2px 4px rgba(0,0,0,.4)' }}>
-        {q.index + 1}/{q.total} · {TYPE_LABEL[q.type]} · {q.points} punti
+        {q.index + 1}/{q.total} · {typeLabel(q)} · {q.points} punti
       </div>
       {s.phase === 'question' && !q.hideCountdown && (
         <>
@@ -188,6 +224,31 @@ function SlideHud({ s }: { s: HostState }) {
   );
 }
 
+/** contatori in stile Forum: domanda n/totale nella pillola verde, tempo in quella arancione */
+function ForumHud({ s, ms, total }: { s: HostState; ms: number; total: number }) {
+  const q = s.question!;
+  const timing = s.phase === 'question' && !q.hideCountdown;
+  const dark = { color: '#03442c' };
+  return (
+    <>
+      <ForumTopPills
+        left={<span>Domanda {q.index + 1}/{q.total}</span>}
+        right={timing ? <span className="tabular-nums" style={{ color: ms < 5000 ? '#d4141c' : undefined }}>⏱ {s.paused ? '⏸' : Math.ceil(ms / 1000)}</span> : s.phase === 'closed' ? <span style={{ fontSize: 32 }}>Chiuse</span> : <span style={{ fontSize: 34 }}>{q.points} punti</span>}
+      />
+      <div className="absolute left-[84px] top-[196px] w-[330px] text-center text-[20px] font-bold" style={dark}>{typeLabel(q)} · {q.points} punti</div>
+      {(s.phase === 'question' || s.phase === 'closed') && (
+        <div className="absolute left-[1194px] top-[196px] w-[316px] text-center text-[22px] font-bold tabular-nums" style={dark}>{s.answeredCount}/{s.onlineCount} hanno risposto</div>
+      )}
+      {timing && (
+        <div className="absolute bottom-0 left-0 h-[10px] transition-[width] duration-100 ease-linear" style={{ width: `${Math.max(0, Math.min(100, (ms / total) * 100))}%`, background: ms < 5000 ? '#d4141c' : '#e75211' }} />
+      )}
+      <div className="absolute bottom-[16px] right-[24px] rounded-full bg-white/80 px-3 py-0.5 text-[18px]" style={dark}>
+        Entra: <b>{s.joinUrl.replace(/^https?:\/\//, '')}</b> · {s.onlineCount} online
+      </div>
+    </>
+  );
+}
+
 function QuestionView({ s, reveal = false }: { s: HostState; reveal?: boolean }) {
   const q = s.question!;
   const r = s.reveal;
@@ -196,14 +257,15 @@ function QuestionView({ s, reveal = false }: { s: HostState; reveal?: boolean })
   if (q.type === 'closest' && !reveal) {
     body = (
       <div className="text-center font-display text-[56px] text-white" style={{ textShadow: '0 3px 8px rgba(0,0,0,.4)' }}>
-        {s.phase === 'closed' ? 'Chi si è avvicinato di più?' : 'Scrivi un numero sul telefono!'}
+        {s.phase === 'closed' ? 'Chi si è avvicinato di più?' : q.variant === 'year' ? 'Scrivi l\'anno sul telefono!' : q.variant === 'price' ? 'Scrivi il prezzo sul telefono!' : 'Scrivi un numero sul telefono!'}
+        {s.phase !== 'closed' && q.noOver && <div className="mt-2 text-[36px] opacity-80">Attenzione: chi supera il valore giusto non vince!</div>}
       </div>
     );
   }
   if (reveal && r && (q.type === 'closest' || q.type === 'buzzer')) {
     body = (
       <div className="flex flex-col items-center gap-4">
-        {q.type === 'closest' && r.numericAnswer != null && <div className="anim-pop font-display text-[110px] leading-none text-[var(--fq-accent)]">{r.numericAnswer}</div>}
+        {q.type === 'closest' && r.numericAnswer != null && <div className="anim-pop font-display text-[110px] leading-none text-[var(--fq-accent)]">{q.variant === 'year' ? r.numericAnswer : withUnit(r.numericAnswer, q.unit)}</div>}
         {q.type === 'buzzer' && r.answerText && <div className="anim-pop font-display text-[80px] leading-none text-[var(--fq-accent)]">{r.answerText}</div>}
         <div style={{ zoom: 1.6 }}><Winners s={s} /></div>
       </div>
@@ -224,7 +286,7 @@ function QuestionView({ s, reveal = false }: { s: HostState; reveal?: boolean })
       className="h-full w-full"
       reveal={reveal && r ? { correct: r.correct, distribution: r.distribution } : undefined}
       body={body}
-      overlay={<><SlideHud s={s} />{winnersOverlay}</>}
+      overlay={<><SlideHud s={s} />{winnersOverlay}{reveal && r?.credit && <div className="anim-up absolute bottom-[78px] right-[60px] max-w-[45%] rounded-lg bg-black/50 px-3 py-1 text-right text-[18px] text-white/80">{r.credit}</div>}</>}
     />
   );
 }
@@ -358,7 +420,7 @@ function MiniTop({ s, extra }: { s: HostState; extra?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-[2vw]">
       <div className="flex-1">
-        <div className="mb-[0.6vw] text-[1.3vw] text-muted">{TYPE_LABEL[q.type]} · {q.points} punti</div>
+        <div className="mb-[0.6vw] text-[1.3vw] text-muted">{typeLabel(q)} · {q.points} punti</div>
         <h1 className="font-display text-[3vw] leading-tight">{q.text}</h1>
       </div>
       {extra}

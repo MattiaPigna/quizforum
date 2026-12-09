@@ -9,7 +9,7 @@ import type {
   BuzzEntry, GridStatus, HostState, TeamPublic, MiniHost, MiniPlayer, Phase, PlayerPublic, PlayerState, Question, QuestionPublic, Quiz,
   RevealInfo, RpsMove,
 } from '../src/shared/types';
-import { SCORED_TYPES, PLUGIN_TYPES, type PluginType } from '../src/shared/types';
+import { SCORED_TYPES, PLUGIN_TYPES, MINI_CONFIG, tfLabels, type PluginType } from '../src/shared/types';
 import { createMiniGame, type MiniCtx, type MiniGame } from './minigames';
 import type { Store, Profile } from './store';
 
@@ -117,6 +117,7 @@ export class Game {
 
   openedAt = 0;
   endsAt = 0;
+  private introEndsAt = 0;
   paused = false;
   remainingMs = 0;
   private pausedAt = 0;
@@ -279,8 +280,12 @@ export class Game {
       return this.changed();
     }
     this.phase = 'intro';
+    this.introEndsAt = 0;
     if (q.type !== 'info') {
-      const delay = q.delay ?? this.settings.introSeconds;
+      // i giochi hanno una copertina con le regole: almeno 6 secondi per leggerle
+      const isGame = !['choice', 'truefalse', 'fastest', 'closest', 'buzzer'].includes(q.type);
+      const delay = q.delay ?? (isGame ? Math.max(6, this.settings.introSeconds) : this.settings.introSeconds);
+      this.introEndsAt = Date.now() + Math.max(0, delay) * 1000;
       this.timer = setTimeout(() => this.openQuestion(), Math.max(0, delay) * 1000);
     } else if (q.autoAdvance && q.autoAdvance > 0) {
       this.timer = setTimeout(() => this.phase === 'intro' && this.qIndex === i && this.advance(), q.autoAdvance * 1000);
@@ -648,8 +653,12 @@ export class Game {
       }
       case 'closest': {
         const target = q.numericAnswer ?? 0;
-        const ranked = [...this.answers.entries()]
-          .map(([id, a]) => ({ id, a, dist: Math.abs(Number(a.value.replace(',', '.')) - target) }))
+        const all = [...this.answers.entries()].map(([id, a]) => ({ id, a, val: Number(a.value.replace(',', '.')) }));
+        // "senza superarlo": chi va oltre il valore giusto non vince
+        if (q.noOver) for (const r of all) if (r.val > target) { r.a.correct = false; r.a.points = 0; }
+        const ranked = all
+          .filter((r) => !(q.noOver && r.val > target))
+          .map((r) => ({ ...r, dist: Math.abs(r.val - target) }))
           .sort((x, y) => x.dist - y.dist || x.a.ms - y.a.ms);
         ranked.forEach((r, i) => {
           r.a.correct = i < SHARES.length;
@@ -740,6 +749,7 @@ export class Game {
       correct: ['choice', 'truefalse', 'fastest'].includes(q.type) && !q.hideCorrect ? q.correct : undefined,
       numericAnswer: q.numericAnswer,
       answerText: q.answerText,
+      credit: q.credit || undefined,
       distribution,
       winners,
     };
@@ -933,7 +943,7 @@ export class Game {
   // ---------- supporto ----------
 
   private optionsOf(q: Question) {
-    if (q.type === 'truefalse') return ['Vero', 'Falso'];
+    if (q.type === 'truefalse') return tfLabels(q);
     if (q.type === 'choice' || q.type === 'fastest') return q.options;
     return [];
   }
@@ -1014,9 +1024,18 @@ export class Game {
     return {
       index: this.qIndex, total: this.quiz.questions.length, type: q.type, text: q.text, subtitle: q.subtitle, image: q.image,
       options: this.optionsOf(q), timeLimit: q.timeLimit, points: q.points, rounds: q.rounds,
+      variant: q.variant, unit: q.unit, noOver: q.noOver,
       hideCountdown: q.hideCountdown, hideCorrect: q.hideCorrect, noIndividualFeedback: q.noIndividualFeedback, revisable: q.revisable,
-      bgColor1: q.bgColor1, bgColor2: q.bgColor2, bgImage: q.bgImage, layout: q.layout, mini: q.mini,
+      bgColor1: q.bgColor1, bgColor2: q.bgColor2, bgImage: q.bgImage, layout: q.layout, mini: this.publicMini(q),
     };
+  }
+
+  /** configurazione del gioco senza le soluzioni (differenze, luogo giusto…) */
+  private publicMini(q: Question) {
+    if (!q.mini) return undefined;
+    const secret = (MINI_CONFIG[q.type] ?? []).filter((f) => f.secret).map((f) => f.key);
+    if (!secret.length) return q.mini;
+    return Object.fromEntries(Object.entries(q.mini).filter(([k]) => !secret.includes(k)));
   }
 
   private miniHost(): MiniHost | undefined {
@@ -1080,6 +1099,7 @@ export class Game {
       ...this.netInfo(),
       question: this.questionPublic(),
       endsAt: this.phase === 'question' ? this.endsAt : undefined,
+      introEndsAt: this.phase === 'intro' && this.introEndsAt ? this.introEndsAt : undefined,
       paused: this.paused,
       remainingMs: this.paused ? this.remainingMs : undefined,
       answeredCount,

@@ -6,14 +6,51 @@ export type AnswerType = 'choice' | 'truefalse' | 'fastest' | 'buzzer' | 'closes
 export type GameType = 'tap' | 'reaction' | 'rps' | 'draw' | PluginType;
 /** Moduli Gioco con motore dedicato (server/minigames) */
 export type PluginType = 'horse' | 'penalty' | 'cups' | 'wheel' | 'rope' | 'chrono'
-  | 'simon' | 'marbles' | 'auction' | 'cards' | 'duel' | 'rating' | 'clock' | 'website';
-export const PLUGIN_TYPES: PluginType[] = ['horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono', 'simon', 'marbles', 'auction', 'cards', 'duel', 'rating', 'clock', 'website'];
+  | 'simon' | 'marbles' | 'auction' | 'cards' | 'duel' | 'rating' | 'clock' | 'website' | 'spot' | 'mappin';
+export const PLUGIN_TYPES: PluginType[] = ['horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono', 'simon', 'marbles', 'auction', 'cards', 'duel', 'rating', 'clock', 'website', 'spot', 'mappin'];
 /** Slide senza gioco */
 export type SlideType = 'info' | 'scores';
 export type QuestionType = AnswerType | GameType | SlideType;
 
-export const SCORED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono', 'simon', 'marbles', 'auction', 'cards', 'duel', 'rating'];
-export const TIMED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'horse', 'penalty', 'cups', 'rope', 'chrono', 'simon', 'marbles', 'cards', 'duel', 'rating'];
+/**
+ * Sfide a foto e notizie: usano il motore di "Vero o falso" o di "Più vicino vince"
+ * con scritte, foto e regole proprie.
+ */
+export type Variant = 'fact' | 'aireal' | 'year' | 'price';
+export const VARIANTS: Record<Variant, { base: 'truefalse' | 'closest'; label: string; icon: string; help: string; text: string; labels?: [string, string]; unit?: string; noOver?: boolean }> = {
+  fact: { base: 'truefalse', label: 'Fatto o fake?', icon: '📰', text: 'Fatto o fake?', labels: ['Fatto', 'Fake'], help: 'Una notizia o curiosità assurda: è vera (Fatto) o inventata (Fake)?' },
+  aireal: { base: 'truefalse', label: 'AI o realtà?', icon: '🤖', text: 'AI o realtà?', labels: ['AI', 'Reale'], help: 'Mostra una foto: è stata generata dall\'intelligenza artificiale o è reale? Carica l\'immagine della domanda.' },
+  year: { base: 'closest', label: 'Indovina l\'anno', icon: '📅', text: 'In che anno è stata scattata questa foto?', help: 'Mostra una fotografia: i giocatori scrivono l\'anno, vincono i 3 più vicini.' },
+  price: { base: 'closest', label: 'Quanto costa?', icon: '💰', text: 'Quanto costa?', unit: '€', noOver: true, help: 'Mostra un oggetto: i giocatori scrivono il prezzo. Vince chi si avvicina di più senza superarlo.' },
+};
+
+/** etichette dei due pulsanti di vero/falso (o delle sue varianti) */
+export function tfLabels(q: { variant?: Variant }): [string, string] {
+  return (q.variant && VARIANTS[q.variant]?.labels) || ['Vero', 'Falso'];
+}
+
+/** nome del tipo da mostrare (tiene conto delle varianti) */
+export function typeLabel(q: { type: QuestionType; variant?: Variant }): string {
+  return q.variant && VARIANTS[q.variant] ? VARIANTS[q.variant].label : TYPE_INFO[q.type]?.label ?? q.type;
+}
+
+/** numero con unità di misura (es. 12,50 €) */
+export function withUnit(v: number | string | undefined, unit?: string): string {
+  if (v == null || v === '') return '—';
+  // senza unità il numero resta com'è (come nelle domande "Più vicino vince" di sempre)
+  if (!unit) return String(v);
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+  if (!Number.isFinite(n)) return `${v} ${unit}`;
+  // i prezzi con i centesimi si scrivono sempre con due cifre: 49,90 €
+  const cents = unit === '€' && !Number.isInteger(n);
+  return `${n.toLocaleString('it-IT', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 })} ${unit}`;
+}
+
+/** un punto su un'immagine, in frazioni (0-1) di larghezza e altezza */
+export interface ImgPoint { x: number; y: number }
+
+export const SCORED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'draw', 'horse', 'penalty', 'cups', 'wheel', 'rope', 'chrono', 'simon', 'marbles', 'auction', 'cards', 'duel', 'rating', 'spot', 'mappin'];
+export const TIMED_TYPES: QuestionType[] = ['choice', 'truefalse', 'fastest', 'buzzer', 'closest', 'tap', 'reaction', 'rps', 'horse', 'penalty', 'cups', 'rope', 'chrono', 'simon', 'marbles', 'cards', 'duel', 'rating', 'spot', 'mappin'];
 
 /** Un elemento della scaletta: domanda, minigioco o slide */
 export interface Question {
@@ -32,6 +69,12 @@ export interface Question {
   numericAnswer?: number;
   /** buzzer: risposta mostrata alla rivelazione */
   answerText?: string;
+  /** sfida a foto/notizie costruita su vero-falso o più-vicino */
+  variant?: Variant;
+  /** più vicino: unità mostrata accanto al numero (es. €) */
+  unit?: string;
+  /** più vicino: chi supera il valore giusto non vince */
+  noOver?: boolean;
   timeLimit: number; // secondi
   points: number; // punti base
   /** buzzer: punti tolti per risposta sbagliata */
@@ -46,6 +89,8 @@ export interface Question {
   shuffle?: boolean;
   /** Diapositiva: note per il presentatore (visibili solo in regia) */
   notes?: string;
+  /** autore e licenza dell'immagine: sul maxischermo solo alla rivelazione */
+  credit?: string;
   /** Tempistica: secondi prima che si aprano le risposte (vuoto = impostazione globale) */
   delay?: number;
   /** Tempistica: nasconde il countdown sul maxischermo */
@@ -153,9 +198,18 @@ export interface Settings {
   // valori predefiniti per le nuove domande
   defaultTime: number;
   defaultPoints: number;
+  /** stile grafico del maxischermo e delle diapositive */
+  graphicStyle: string;
 }
 
+export const GRAPHIC_STYLES: { id: string; label: string }[] = [
+  { id: 'classico', label: 'Classico (scuro)' },
+  { id: 'forum-natale', label: 'Forum dei Giovani – Natale' },
+  { id: 'forum', label: 'Forum dei Giovani (tutto l\'anno)' },
+];
+
 export const DEFAULT_SETTINGS: Settings = {
+  graphicStyle: 'classico',
   eventName: 'ForumQuiz',
   wifiSsid: '',
   wifiPassword: '',
@@ -223,6 +277,9 @@ export interface QuestionPublic {
   timeLimit: number;
   points: number;
   rounds?: number;
+  variant?: Variant;
+  unit?: string;
+  noOver?: boolean;
   hideCountdown?: boolean;
   hideCorrect?: boolean;
   noIndividualFeedback?: boolean;
@@ -238,6 +295,7 @@ export interface RevealInfo {
   correct?: number;
   numericAnswer?: number;
   answerText?: string;
+  credit?: string;
   /** quante risposte per opzione */
   distribution: number[];
   /** vincitori in ordine */
@@ -280,6 +338,8 @@ export interface MiniPlayer {
 /** Stato inviato al maxischermo e alla regia */
 export interface HostState {
   phase: Phase;
+  /** fine della presentazione della domanda (per il conto alla rovescia delle copertine) */
+  introEndsAt?: number;
   quizId?: string;
   quizTitle?: string;
   settings: Settings;
@@ -401,6 +461,8 @@ export const TYPE_INFO: Record<QuestionType, { label: string; group: 'Domande' |
   rating: { label: 'Valutazione Performance', group: 'Minigiochi', help: 'Il pubblico vota l\'esibizione di un giocatore (es. karaoke): da Scarso a Eccellente.' },
   clock: { label: 'Orologio (pausa)', group: 'Slide', help: 'Conto alla rovescia per le pause, con titolo e messaggio.' },
   website: { label: 'Sito Web', group: 'Slide', help: 'Mostra un sito web a schermo intero; "Avanti" passa alla diapositiva successiva.' },
+  spot: { label: 'Trova le differenze', group: 'Minigiochi', help: 'Due foto quasi uguali: i giocatori toccano sul telefono dove vedono le differenze. Ogni differenza trovata vale punti.' },
+  mappin: { label: 'Indovina il luogo', group: 'Minigiochi', help: 'Uno screenshot di una mappa o di un luogo: i giocatori mettono un puntino sulla mappa. Più sono vicini, più punti prendono.' },
   chrono: { label: 'Chrono Challenge', group: 'Minigiochi', help: 'Conta fino al tempo obiettivo e premi: vince chi ha l\'orologio biologico più preciso.' },
   info: { label: 'Slide di testo', group: 'Slide', help: 'Titolo, sottotitolo e immagine: per introdurre un round, una pausa, gli sponsor…' },
   scores: { label: 'Classifica', group: 'Slide', help: 'Mostra la classifica in questo punto della scaletta.' },
@@ -434,7 +496,12 @@ export function validNickname(n: string): boolean {
 export interface MiniField {
   key: string;
   label: string;
-  kind: 'number' | 'toggle' | 'select' | 'text' | 'list';
+  /** image: immagine caricata · spots: punti segnati sull'immagine `of` · pin: un solo punto sull'immagine `of` */
+  kind: 'number' | 'toggle' | 'select' | 'text' | 'list' | 'image' | 'spots' | 'pin';
+  /** spots / pin: chiave del campo immagine su cui si segnano i punti ('image' = immagine della domanda) */
+  of?: string;
+  /** chiave non inviata ai telefoni (contiene la soluzione) */
+  secret?: boolean;
   def: unknown;
   min?: number;
   max?: number;
@@ -549,6 +616,21 @@ export const MINI_CONFIG: Partial<Record<QuestionType, MiniField[]>> = {
     { key: 'distance', label: 'Distanza vittoria', kind: 'select', def: 'normal', options: [{ value: 'short', label: 'Breve' }, { value: 'normal', label: 'Normale' }, { value: 'long', label: 'Lunga' }] },
     { key: 'strength', label: 'Forza trazione', kind: 'select', def: 'normal', options: [{ value: 'low', label: 'Bassa' }, { value: 'normal', label: 'Normale' }, { value: 'high', label: 'Alta' }] },
     { key: 'rounds', label: 'Round da giocare', kind: 'number', def: 1, min: 1, max: 5 },
+  ],
+  spot: [
+    { key: 'imageB', label: 'Foto con le differenze', kind: 'image', def: '', hint: 'La foto originale è l\'Immagine della domanda; qui carichi la copia modificata' },
+    { key: 'diffs', label: 'Differenze', kind: 'spots', def: [], of: 'imageB', secret: true, hint: 'Clicca sulla foto con le differenze per segnare dove sono' },
+    { key: 'radius', label: 'Tolleranza del tocco (%)', kind: 'number', def: 7, min: 2, max: 25, hint: 'Quanto può essere lontano il dito dal punto segnato (in % della larghezza della foto)' },
+    { key: 'maxWrong', label: 'Tocchi sbagliati concessi', kind: 'number', def: 5, min: 1, max: 50, hint: 'Dopo questi errori il giocatore non può più toccare' },
+    { key: 'wrongPenalty', label: 'Punti tolti per tocco sbagliato', kind: 'number', def: 0, min: 0, max: 100000 },
+  ],
+  mappin: [
+    { key: 'map', label: 'Mappa', kind: 'image', def: '', hint: 'La mappa su cui i giocatori mettono il puntino (Italia, Europa, mondo…). Lo screenshot da indovinare è l\'Immagine della domanda' },
+    { key: 'target', label: 'Luogo giusto', kind: 'pin', def: null, of: 'map', secret: true, hint: 'Clicca sulla mappa nel punto giusto' },
+    { key: 'place', label: 'Nome del luogo', kind: 'text', def: '', secret: true, hint: 'Mostrato alla rivelazione' },
+    { key: 'credit', label: 'Crediti della foto', kind: 'text', def: '', secret: true, hint: 'Autore e licenza della foto, mostrati in piccolo alla rivelazione' },
+    { key: 'kmWidth', label: 'Larghezza della mappa in km', kind: 'number', def: 0, min: 0, max: 50000, hint: 'Facoltativo: serve per mostrare le distanze in km (Italia ≈ 1300, Europa ≈ 4500, mondo ≈ 40000)' },
+    { key: 'maxDist', label: 'Distanza massima per fare punti (%)', kind: 'number', def: 25, min: 2, max: 100, hint: 'Oltre questa distanza (in % della larghezza della mappa) non si prendono punti' },
   ],
   chrono: [
     { key: 'target', label: 'Tempo obiettivo (s)', kind: 'number', def: 10, min: 3, max: 120 },

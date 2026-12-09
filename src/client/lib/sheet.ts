@@ -1,5 +1,6 @@
 // Lettura di fogli Excel (.xlsx) e CSV senza librerie esterne, e conversione in diapositive.
-import type { Question, QuestionType } from '../../shared/types';
+import type { Question, QuestionType, Variant } from '../../shared/types';
+import { VARIANTS, tfLabels } from '../../shared/types';
 
 // ---------------- XLSX (zip + XML) ----------------
 
@@ -118,7 +119,19 @@ export async function readSheet(file: File): Promise<string[][]> {
 
 const HEADERS = ['Tipo', 'Domanda', 'Risposta A', 'Risposta B', 'Risposta C', 'Risposta D', 'Risposta E', 'Risposta F', 'Corretta', 'Tempo', 'Punti'];
 
+/** sfide a foto e notizie scritte nella colonna Tipo */
+function variantOf(raw: string): Variant | undefined {
+  const t = raw.trim().toLowerCase();
+  if (/fatto|fake/.test(t)) return 'fact';
+  if (/^ai\b|intelligenza|realt/.test(t)) return 'aireal';
+  if (/anno/.test(t)) return 'year';
+  if (/prezzo|costa/.test(t)) return 'price';
+  return undefined;
+}
+
 function typeOf(raw: string): QuestionType {
+  const v = variantOf(raw);
+  if (v) return VARIANTS[v].base;
   const t = raw.trim().toLowerCase();
   if (/vero|falso|^vf$|v\/f/.test(t)) return 'truefalse';
   if (/veloce|fastest|dito/.test(t)) return 'fastest';
@@ -147,8 +160,10 @@ export function rowsToQuestions(rows: string[][], defaults: { time: number; poin
     const time = Number(rest[7]) || defaults.time;
     const points = rest[8] !== undefined && rest[8] !== '' && Number.isFinite(Number(rest[8])) ? Number(rest[8]) : defaults.points;
     const type = typeOf(tipo || 'scelta');
+    const variant = variantOf(tipo || '');
     if (!testo && type !== 'scores') { skipped.push(`riga ${line}: manca la domanda`); return; }
     const base: Question = { id: uid(), type, text: testo, options: [], correct: 0, timeLimit: time, points };
+    if (variant) Object.assign(base, { variant, unit: VARIANTS[variant].unit, noOver: VARIANTS[variant].noOver });
     if (type === 'choice' || type === 'fastest') {
       const options = opts.filter(Boolean);
       if (options.length < 2) { skipped.push(`riga ${line}: servono almeno 2 risposte`); return; }
@@ -161,7 +176,8 @@ export function rowsToQuestions(rows: string[][], defaults: { time: number; poin
       out.push({ ...base, options, correct });
     } else if (type === 'truefalse') {
       const c = (corretta || opts[0] || '').toLowerCase();
-      out.push({ ...base, correct: /^(f|falso|false|no|b)$/.test(c) ? 1 : 0 });
+      const second = tfLabels(base)[1].toLowerCase();
+      out.push({ ...base, correct: c === second || (!variant && /^(f|falso|false|no|b)$/.test(c)) || (!!variant && /^(b|2)$/.test(c)) ? 1 : 0 });
     } else if (type === 'closest') {
       const n = Number((corretta || opts[0] || '').replace(',', '.'));
       if (!Number.isFinite(n)) { skipped.push(`riga ${line}: risposta numerica mancante`); return; }
@@ -186,6 +202,10 @@ export function templateCsv(): string {
     ['Più veloce', 'Quanti giorni ha una settimana?', '5', '6', '7', '8', '', '', 'C', '15', '1500'],
     ['Numero', 'In che anno è caduto il muro di Berlino?', '', '', '', '', '', '', '1989', '20', '1000'],
     ['Buzzer', 'Chi ha scritto la Divina Commedia?', '', '', '', '', '', '', 'Dante Alighieri', '30', '1000'],
+    ['Fatto o fake', 'In Scozia l\'unicorno è l\'animale nazionale', '', '', '', '', '', '', 'Fatto', '15', '1000'],
+    ['AI o realtà', 'Questa foto è vera? (aggiungi l\'immagine nello Studio)', '', '', '', '', '', '', 'AI', '15', '1000'],
+    ['Indovina l\'anno', 'In che anno è stata scattata questa foto?', '', '', '', '', '', '', '1969', '20', '1000'],
+    ['Quanto costa', 'Quanto costa questo oggetto?', '', '', '', '', '', '', '49.90', '20', '1000'],
     ['Slide', 'Round 2: musica', 'Preparatevi!', '', '', '', '', '', '', '', ''],
   ];
   const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
