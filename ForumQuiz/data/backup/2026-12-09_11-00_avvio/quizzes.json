@@ -1,0 +1,376 @@
+[
+ {
+  "id": "demo-v4",
+  "title": "Quiz di prova (tutti i giochi)",
+  "createdAt": 1796810405666,
+  "updatedAt": 1796810405666,
+  "questions": [
+   {
+    "id": "s1",
+    "type": "info",
+    "text": "Benvenuti!",
+    "subtitle": "Round 1: cultura generale",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0
+   },
+   {
+    "id": "q1",
+    "type": "choice",
+    "text": "Qual è la capitale dell'Australia?",
+    "options": [
+     "Sydney",
+     "Melbourne",
+     "Canberra",
+     "Perth"
+    ],
+    "correct": 2,
+    "timeLimit": 20,
+    "points": 1000
+   },
+   {
+    "id": "q2",
+    "type": "truefalse",
+    "text": "Il Monte Bianco è la montagna più alta dell'Europa occidentale.",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000
+   },
+   {
+    "id": "q3",
+    "type": "fastest",
+    "text": "FASTEST FINGER! Quante zampe ha un ragno?",
+    "options": [
+     "6",
+     "8",
+     "10",
+     "12"
+    ],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1500
+   },
+   {
+    "id": "q4",
+    "type": "closest",
+    "text": "In che anno è stato lanciato il primo iPhone?",
+    "options": [],
+    "correct": 0,
+    "numericAnswer": 2007,
+    "timeLimit": 20,
+    "points": 1000
+   },
+   {
+    "id": "q5",
+    "type": "buzzer",
+    "text": "Premi il pulsante e rispondi a voce: chi ha dipinto la Gioconda?",
+    "options": [],
+    "correct": 0,
+    "answerText": "Leonardo da Vinci",
+    "timeLimit": 30,
+    "points": 1000,
+    "penalty": 250
+   },
+   {
+    "id": "s2",
+    "type": "scores",
+    "text": "Classifica di metà serata",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0
+   },
+   {
+    "id": "s3",
+    "type": "info",
+    "text": "Minigiochi!",
+    "subtitle": "Tenete pronti i telefoni",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0
+   },
+   {
+    "id": "m1",
+    "type": "tap",
+    "text": "Gara di tap: tocca più veloce che puoi!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 1000
+   },
+   {
+    "id": "m2",
+    "type": "reaction",
+    "text": "Riflessi: tocca appena diventa verde!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 5,
+    "points": 1000
+   },
+   {
+    "id": "m3",
+    "type": "rps",
+    "text": "Sasso carta forbice contro il banco",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 1500,
+    "rounds": 3
+   },
+   {
+    "id": "m4",
+    "type": "draw",
+    "text": "Estrazione del premio a sorpresa",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 6,
+    "points": 500
+   },
+   {
+    "id": "m5",
+    "type": "horse",
+    "text": "Scegli il tuo cavallo vincente!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "mini": {
+     "horses": 6,
+     "names": [
+      "Fulmine",
+      "Tempesta",
+      "Saetta",
+      "Cometa",
+      "Uragano",
+      "Furia"
+     ],
+     "raceSeconds": 20,
+     "finish": "close",
+     "cheer": true
+    }
+   },
+   {
+    "id": "m6",
+    "type": "penalty",
+    "text": "Dove andrà a finire la palla?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 500,
+    "mini": {
+     "kicks": 2,
+     "pA": 20,
+     "pB": 20,
+     "pC": 20,
+     "pD": 20,
+     "pE": 10,
+     "pF": 10,
+     "goalText": "Gol!!!",
+     "missText": "Mancato!!!"
+    }
+   },
+   {
+    "id": "m7",
+    "type": "cups",
+    "text": "Sotto quale coppetta si trova la pallina?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 800,
+    "mini": {
+     "cups": 3,
+     "swaps": 10,
+     "speed": "normal",
+     "rounds": 1,
+     "lose": 0,
+     "players": "all",
+     "prize": ""
+    }
+   },
+   {
+    "id": "m8",
+    "type": "rope",
+    "text": "Tiro alla Fune: ROSSI contro BLU!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 20,
+    "points": 500,
+    "mini": {
+     "split": "alternate",
+     "balance": "member",
+     "distance": "normal",
+     "strength": "normal",
+     "rounds": 1
+    }
+   },
+   {
+    "id": "m9",
+    "type": "chrono",
+    "text": "Chrono Challenge: conta fino a 10!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 1000,
+    "mini": {
+     "target": 10,
+     "extra": 5,
+     "showFor": 3,
+     "winners": 3,
+     "bonus": 0
+    }
+   },
+   {
+    "id": "m11",
+    "type": "simon",
+    "text": "Simon: ricorda la sequenza!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 500,
+    "mini": {
+     "lights": 4,
+     "startLen": 3,
+     "mode": "rounds",
+     "rounds": 3,
+     "speed": "normal",
+     "perRound": 100,
+     "letters": true
+    }
+   },
+   {
+    "id": "m12",
+    "type": "marbles",
+    "text": "Dove cadrà la biglia?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 12,
+    "points": 0,
+    "mini": {
+     "baskets": [
+      "100",
+      "300",
+      "1000",
+      "300",
+      "100"
+     ],
+     "rounds": 1,
+     "pattern": "pyramid"
+    }
+   },
+   {
+    "id": "m13",
+    "type": "cards",
+    "text": "Indovina la prossima carta!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 1000,
+    "mini": {
+     "mode": "highlow",
+     "cards": 3,
+     "lastWins": true
+    }
+   },
+   {
+    "id": "m14",
+    "type": "duel",
+    "text": "Duello! Chi spara per primo?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 4,
+    "points": 300,
+    "mini": {
+     "mode": "elimination",
+     "rounds": 2,
+     "percent": 50,
+     "losePenalty": 100,
+     "earlyPenalty": 50,
+     "survivor": 500
+    }
+   },
+   {
+    "id": "m15",
+    "type": "auction",
+    "text": "Asta Interattiva",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "mini": {
+     "item": "Premio misterioso",
+     "description": "",
+     "start": 10,
+     "step": 5,
+     "tick": 1,
+     "currency": "€",
+     "register": true,
+     "payPoints": false
+    }
+   },
+   {
+    "id": "m16",
+    "type": "rating",
+    "text": "Valuta l'esibizione",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 500,
+    "mini": {
+     "performer": "",
+     "labels": [
+      "Scarso",
+      "Sufficiente",
+      "Discreto",
+      "Buono",
+      "Eccellente"
+     ],
+     "hideCount": false
+    }
+   },
+   {
+    "id": "m17",
+    "type": "clock",
+    "text": "Pausa",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "mini": {
+     "minutes": 0,
+     "seconds": 5,
+     "message": "Pausa! Si riprende tra poco",
+     "endText": "Si riparte!"
+    }
+   },
+   {
+    "id": "m10",
+    "type": "wheel",
+    "text": "Ruota della Fortuna per il primo in classifica",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "mini": {
+     "mode": "points",
+     "sections": [
+      "100",
+      "200",
+      "500",
+      "-100",
+      "1000",
+      "300",
+      "-200",
+      "50"
+     ],
+     "who": "rank1",
+     "stopBy": "player",
+     "spinSeconds": 8,
+     "participants": "10"
+    }
+   }
+  ]
+ }
+]

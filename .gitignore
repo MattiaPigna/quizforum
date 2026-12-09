@@ -1,8 +1,10 @@
 node_modules
 dist
 release
-data
+/data
 *.log
-ForumQuiz/
 sea-config.json.bak
-native/bin/
+# credenziali e cache locali: mai su GitHub
+ForumQuiz/data/host.key
+ForumQuiz/data/sessions.json
+ForumQuiz/data/webview/

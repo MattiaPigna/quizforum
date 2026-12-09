@@ -1,0 +1,772 @@
+[
+ {
+  "id": "demo-v4",
+  "title": "Quiz di prova (tutti i giochi)",
+  "createdAt": 1796810405666,
+  "updatedAt": 1796810405666,
+  "questions": [
+   {
+    "id": "s1",
+    "type": "info",
+    "text": "Benvenuti!",
+    "subtitle": "Round 1: cultura generale",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0
+   },
+   {
+    "id": "q1",
+    "type": "choice",
+    "text": "Qual è la capitale dell'Australia?",
+    "options": [
+     "Sydney",
+     "Melbourne",
+     "Canberra",
+     "Perth"
+    ],
+    "correct": 2,
+    "timeLimit": 20,
+    "points": 1000
+   },
+   {
+    "id": "q2",
+    "type": "truefalse",
+    "text": "Il Monte Bianco è la montagna più alta dell'Europa occidentale.",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000
+   },
+   {
+    "id": "q3",
+    "type": "fastest",
+    "text": "FASTEST FINGER! Quante zampe ha un ragno?",
+    "options": [
+     "6",
+     "8",
+     "10",
+     "12"
+    ],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1500
+   },
+   {
+    "id": "q4",
+    "type": "closest",
+    "text": "In che anno è stato lanciato il primo iPhone?",
+    "options": [],
+    "correct": 0,
+    "numericAnswer": 2007,
+    "timeLimit": 20,
+    "points": 1000
+   },
+   {
+    "id": "q5",
+    "type": "buzzer",
+    "text": "Premi il pulsante e rispondi a voce: chi ha dipinto la Gioconda?",
+    "options": [],
+    "correct": 0,
+    "answerText": "Leonardo da Vinci",
+    "timeLimit": 30,
+    "points": 1000,
+    "penalty": 250
+   },
+   {
+    "id": "s2",
+    "type": "scores",
+    "text": "Classifica di metà serata",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0
+   },
+   {
+    "id": "s3",
+    "type": "info",
+    "text": "Minigiochi!",
+    "subtitle": "Tenete pronti i telefoni",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0
+   },
+   {
+    "id": "m1",
+    "type": "tap",
+    "text": "Gara di tap: tocca più veloce che puoi!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 1000
+   },
+   {
+    "id": "m2",
+    "type": "reaction",
+    "text": "Riflessi: tocca appena diventa verde!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 5,
+    "points": 1000
+   },
+   {
+    "id": "m3",
+    "type": "rps",
+    "text": "Sasso carta forbice contro il banco",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 1500,
+    "rounds": 3
+   },
+   {
+    "id": "m4",
+    "type": "draw",
+    "text": "Estrazione del premio a sorpresa",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 6,
+    "points": 500
+   },
+   {
+    "id": "m5",
+    "type": "horse",
+    "text": "Scegli il tuo cavallo vincente!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "mini": {
+     "horses": 6,
+     "names": [
+      "Fulmine",
+      "Tempesta",
+      "Saetta",
+      "Cometa",
+      "Uragano",
+      "Furia"
+     ],
+     "raceSeconds": 20,
+     "finish": "close",
+     "cheer": true
+    }
+   },
+   {
+    "id": "m6",
+    "type": "penalty",
+    "text": "Dove andrà a finire la palla?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 500,
+    "mini": {
+     "kicks": 2,
+     "pA": 20,
+     "pB": 20,
+     "pC": 20,
+     "pD": 20,
+     "pE": 10,
+     "pF": 10,
+     "goalText": "Gol!!!",
+     "missText": "Mancato!!!"
+    }
+   },
+   {
+    "id": "m7",
+    "type": "cups",
+    "text": "Sotto quale coppetta si trova la pallina?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 800,
+    "mini": {
+     "cups": 3,
+     "swaps": 10,
+     "speed": "normal",
+     "rounds": 1,
+     "lose": 0,
+     "players": "all",
+     "prize": ""
+    }
+   },
+   {
+    "id": "m8",
+    "type": "rope",
+    "text": "Tiro alla Fune: ROSSI contro BLU!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 20,
+    "points": 500,
+    "mini": {
+     "split": "alternate",
+     "balance": "member",
+     "distance": "normal",
+     "strength": "normal",
+     "rounds": 1
+    }
+   },
+   {
+    "id": "m9",
+    "type": "chrono",
+    "text": "Chrono Challenge: conta fino a 10!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 1000,
+    "mini": {
+     "target": 10,
+     "extra": 5,
+     "showFor": 3,
+     "winners": 3,
+     "bonus": 0
+    }
+   },
+   {
+    "id": "m11",
+    "type": "simon",
+    "text": "Simon: ricorda la sequenza!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 500,
+    "mini": {
+     "lights": 4,
+     "startLen": 3,
+     "mode": "rounds",
+     "rounds": 3,
+     "speed": "normal",
+     "perRound": 100,
+     "letters": true
+    }
+   },
+   {
+    "id": "m12",
+    "type": "marbles",
+    "text": "Dove cadrà la biglia?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 12,
+    "points": 0,
+    "mini": {
+     "baskets": [
+      "100",
+      "300",
+      "1000",
+      "300",
+      "100"
+     ],
+     "rounds": 1,
+     "pattern": "pyramid"
+    }
+   },
+   {
+    "id": "m13",
+    "type": "cards",
+    "text": "Indovina la prossima carta!",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 1000,
+    "mini": {
+     "mode": "highlow",
+     "cards": 3,
+     "lastWins": true
+    }
+   },
+   {
+    "id": "m14",
+    "type": "duel",
+    "text": "Duello! Chi spara per primo?",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 4,
+    "points": 300,
+    "mini": {
+     "mode": "elimination",
+     "rounds": 2,
+     "percent": 50,
+     "losePenalty": 100,
+     "earlyPenalty": 50,
+     "survivor": 500
+    }
+   },
+   {
+    "id": "m15",
+    "type": "auction",
+    "text": "Asta Interattiva",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "mini": {
+     "item": "Premio misterioso",
+     "description": "",
+     "start": 10,
+     "step": 5,
+     "tick": 1,
+     "currency": "€",
+     "register": true,
+     "payPoints": false
+    }
+   },
+   {
+    "id": "m16",
+    "type": "rating",
+    "text": "Valuta l'esibizione",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 10,
+    "points": 500,
+    "mini": {
+     "performer": "",
+     "labels": [
+      "Scarso",
+      "Sufficiente",
+      "Discreto",
+      "Buono",
+      "Eccellente"
+     ],
+     "hideCount": false
+    }
+   },
+   {
+    "id": "m17",
+    "type": "clock",
+    "text": "Pausa",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "mini": {
+     "minutes": 0,
+     "seconds": 5,
+     "message": "Pausa! Si riprende tra poco",
+     "endText": "Si riparte!"
+    }
+   },
+   {
+    "id": "m10",
+    "type": "wheel",
+    "text": "Ruota della Fortuna per il primo in classifica",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "mini": {
+     "mode": "points",
+     "sections": [
+      "100",
+      "200",
+      "500",
+      "-100",
+      "1000",
+      "300",
+      "-200",
+      "50"
+     ],
+     "who": "rank1",
+     "stopBy": "player",
+     "spinSeconds": 8,
+     "participants": "10"
+    }
+   }
+  ]
+ },
+ {
+  "id": "sfide-foto",
+  "title": "Sfide a foto e notizie",
+  "questions": [
+   {
+    "id": "sf1",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "type": "info",
+    "text": "Sfide a foto e notizie",
+    "subtitle": "Fatto o fake · anni · prezzi · differenze · mappe"
+   },
+   {
+    "id": "sf2",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "type": "truefalse",
+    "variant": "fact",
+    "text": "Gli orsi polari hanno la pelle nera sotto la pelliccia bianca.",
+    "notes": "FATTO: la pelle è nera e assorbe il calore del sole."
+   },
+   {
+    "id": "sf3",
+    "options": [],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1000,
+    "type": "truefalse",
+    "variant": "fact",
+    "text": "La Grande Muraglia cinese si vede a occhio nudo dalla Luna.",
+    "notes": "FAKE: dalla Luna non si vede nessuna costruzione umana."
+   },
+   {
+    "id": "sf4",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "type": "truefalse",
+    "variant": "fact",
+    "text": "In Scozia l'animale nazionale è l'unicorno.",
+    "notes": "FATTO: l'unicorno è l'animale nazionale della Scozia."
+   },
+   {
+    "id": "sf5",
+    "options": [],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1000,
+    "type": "truefalse",
+    "variant": "fact",
+    "text": "I pesci rossi hanno una memoria di appena 3 secondi.",
+    "notes": "FAKE: i pesci rossi ricordano le cose per settimane o mesi."
+   },
+   {
+    "id": "air-vere-08",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/1c66a9123bebd2282e35.jpg",
+    "options": [],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "REALE: Lago di Braies, Alto Adige. Immagine di kallerna · CC BY-SA 4.0 · Wikimedia Commons",
+    "credit": "Foto: kallerna · CC BY-SA 4.0 · Wikimedia Commons"
+   },
+   {
+    "id": "air-ai-11",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/bf45a2aec734b85badf9.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "AI: albergo sulla costa, generato con AI. Immagine di Dennis Sylvester Hurd · CC BY 4.0 · Wikimedia Commons",
+    "credit": "Immagine AI: Dennis Sylvester Hurd · CC BY 4.0 · Wikimedia Commons"
+   },
+   {
+    "id": "air-vere-00",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/4f3f98060bc5ad68ca7b.jpg",
+    "options": [],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "REALE: Manarola, Cinque Terre. Immagine di Timothy A. Gonsalves · CC BY-SA 4.0 · Wikimedia Commons",
+    "credit": "Foto: Timothy A. Gonsalves · CC BY-SA 4.0 · Wikimedia Commons"
+   },
+   {
+    "id": "air-ai-34",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/19020b93e159aa8af5d2.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "AI: cammellino nel deserto, generato con Gemini. Immagine di Gemini (immagine di pubblico dominio) · Public domain · Wikimedia Commons",
+    "credit": "Immagine AI: Gemini · Public domain · Wikimedia Commons"
+   },
+   {
+    "id": "air-vere-03",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/f95b1f1acfe02bc8c246.jpg",
+    "options": [],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "REALE: dromedario sulla spiaggia di Puri, India. Immagine di Joydeep Chakraborty · CC BY-SA 4.0 · Wikimedia Commons",
+    "credit": "Foto: Joydeep Chakraborty · CC BY-SA 4.0 · Wikimedia Commons"
+   },
+   {
+    "id": "air-ai-10",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/a73f77d9785138627f1e.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "AI: lungolago, generato con Gemini. Immagine di Gemini (immagine di pubblico dominio) · Public domain · Wikimedia Commons",
+    "credit": "Immagine AI: Gemini · Public domain · Wikimedia Commons"
+   },
+   {
+    "id": "air-vere-10",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/0ea19b14174ea3d00284.jpg",
+    "options": [],
+    "correct": 1,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "REALE: gatto ad Assisi. Immagine di Terragio67 · CC BY-SA 4.0 · Wikimedia Commons",
+    "credit": "Foto: Terragio67 · CC BY-SA 4.0 · Wikimedia Commons"
+   },
+   {
+    "id": "air-ai-01",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/d43885e9bc1d214bcefa.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "AI: auto d'epoca, generata con Midjourney. Immagine di Chikorita · CC BY-SA 4.0 · Wikimedia Commons",
+    "credit": "Immagine AI: Chikorita · CC BY-SA 4.0 · Wikimedia Commons"
+   },
+   {
+    "id": "air-ai-12",
+    "type": "truefalse",
+    "variant": "aireal",
+    "text": "AI o realtà?",
+    "image": "/media/2224075e2765c7531985.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 15,
+    "points": 1000,
+    "notes": "AI: ritratto, generato con AI. Immagine di Old School Chess · CC0 · Wikimedia Commons",
+    "credit": "Immagine AI: Old School Chess · CC0 · Wikimedia Commons"
+   },
+   {
+    "id": "sf8",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 20,
+    "points": 1000,
+    "type": "closest",
+    "variant": "year",
+    "text": "In che anno l'uomo ha messo piede sulla Luna per la prima volta?",
+    "numericAnswer": 1969
+   },
+   {
+    "id": "sf9",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 20,
+    "points": 1000,
+    "type": "closest",
+    "variant": "year",
+    "text": "In che anno è caduto il Muro di Berlino?",
+    "numericAnswer": 1989
+   },
+   {
+    "id": "sf10",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 20,
+    "points": 1000,
+    "type": "closest",
+    "variant": "year",
+    "text": "In che anno gli italiani hanno votato per scegliere tra monarchia e repubblica?",
+    "numericAnswer": 1946
+   },
+   {
+    "id": "sf11",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 25,
+    "points": 1000,
+    "type": "closest",
+    "variant": "price",
+    "text": "Quante lire valeva 1 euro? (cambio fisso)",
+    "numericAnswer": 1936.27,
+    "unit": "lire",
+    "noOver": true
+   },
+   {
+    "id": "sf12",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 25,
+    "points": 1000,
+    "type": "closest",
+    "variant": "price",
+    "text": "Quanti euro valeva una banconota da 100.000 lire?",
+    "numericAnswer": 51.65,
+    "unit": "€",
+    "noOver": true
+   },
+   {
+    "id": "sf13",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 60,
+    "points": 1000,
+    "type": "spot",
+    "text": "Trova le differenze!",
+    "image": "/media/e6fad71f509fb319181e.png",
+    "notes": "Immagini di esempio: puoi sostituirle con due foto tue e segnare le differenze con \"Segna sulla foto…\".",
+    "mini": {
+     "imageB": "/media/364f3fe8350df478be6b.png",
+     "radius": 7,
+     "maxWrong": 5,
+     "wrongPenalty": 0,
+     "diffs": [
+      {
+       "x": 0.1944,
+       "y": 0.5167,
+       "a": 0.6667
+      },
+      {
+       "x": 0.6356,
+       "y": 0.4025,
+       "a": 0.6667
+      },
+      {
+       "x": 0.5222,
+       "y": 0.8333,
+       "a": 0.6667
+      }
+     ]
+    }
+   },
+   {
+    "id": "luogo1",
+    "type": "mappin",
+    "text": "Dove è stata scattata questa foto?",
+    "image": "/media/215ab8bf7c0177eeeb43.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 30,
+    "points": 1000,
+    "notes": "Risposta: Sestriere (Piemonte). Foto: Giacio · CC BY-SA 4.0 · Wikimedia Commons",
+    "mini": {
+     "map": "/mappe/italia.png",
+     "kmWidth": 1087,
+     "maxDist": 25,
+     "target": {
+      "x": 0.0678,
+      "y": 0.1996,
+      "a": 1.2489
+     },
+     "place": "Sestriere (Piemonte)",
+     "credit": "Foto: Giacio · CC BY-SA 4.0 · Wikimedia Commons"
+    }
+   },
+   {
+    "id": "luogo2",
+    "type": "mappin",
+    "text": "Dove è stata scattata questa foto?",
+    "image": "/media/551f1c862eb05907cf82.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 30,
+    "points": 1000,
+    "notes": "Risposta: Turbigo (Lombardia). Foto: Ray Swi-hymn from Sijhih-Taipei, Taiwan · CC BY-SA 2.0 · Wikimedia Commons",
+    "mini": {
+     "map": "/mappe/italia.png",
+     "kmWidth": 1087,
+     "maxDist": 25,
+     "target": {
+      "x": 0.21,
+      "y": 0.1532,
+      "a": 1.2489
+     },
+     "place": "Turbigo (Lombardia)",
+     "credit": "Foto: Ray Swi-hymn from Sijhih-Taipei, Taiwan · CC BY-SA 2.0 · Wikimedia Commons"
+    }
+   },
+   {
+    "id": "luogo3",
+    "type": "mappin",
+    "text": "Dove è stata scattata questa foto?",
+    "image": "/media/ecc65a0ba90ef7f0a74a.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 30,
+    "points": 1000,
+    "notes": "Risposta: Carpinone (Molise). Foto: Goldmund100 · CC BY-SA 4.0 · Wikimedia Commons",
+    "mini": {
+     "map": "/mappe/italia.png",
+     "kmWidth": 1087,
+     "maxDist": 25,
+     "target": {
+      "x": 0.64,
+      "y": 0.4761,
+      "a": 1.2489
+     },
+     "place": "Carpinone (Molise)",
+     "credit": "Foto: Goldmund100 · CC BY-SA 4.0 · Wikimedia Commons"
+    }
+   },
+   {
+    "id": "luogo4",
+    "type": "mappin",
+    "text": "Dove è stata scattata questa foto?",
+    "image": "/media/6015f04ce738879e8c52.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 30,
+    "points": 1000,
+    "notes": "Risposta: Prizzi (Sicilia). Foto: Davide Mauro · CC BY-SA 4.0 · Wikimedia Commons",
+    "mini": {
+     "map": "/mappe/italia.png",
+     "kmWidth": 1087,
+     "maxDist": 25,
+     "target": {
+      "x": 0.5715,
+      "y": 0.7932,
+      "a": 1.2489
+     },
+     "place": "Prizzi (Sicilia)",
+     "credit": "Foto: Davide Mauro · CC BY-SA 4.0 · Wikimedia Commons"
+    }
+   },
+   {
+    "id": "luogo5",
+    "type": "mappin",
+    "text": "Dove è stata scattata questa foto?",
+    "image": "/media/b46a4e4e345575fa8461.jpg",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 30,
+    "points": 1000,
+    "notes": "Risposta: Oschiri (Sardegna). Foto: Gianni Careddu · CC BY-SA 3.0 · Wikimedia Commons",
+    "mini": {
+     "map": "/mappe/italia.png",
+     "kmWidth": 1087,
+     "maxDist": 25,
+     "target": {
+      "x": 0.2417,
+      "y": 0.5466,
+      "a": 1.2489
+     },
+     "place": "Oschiri (Sardegna)",
+     "credit": "Foto: Gianni Careddu · CC BY-SA 3.0 · Wikimedia Commons"
+    }
+   },
+   {
+    "id": "sf18",
+    "options": [],
+    "correct": 0,
+    "timeLimit": 0,
+    "points": 0,
+    "type": "scores",
+    "text": "Classifica finale"
+   }
+  ],
+  "createdAt": 1796811012162,
+  "updatedAt": 1796813597500
+ }
+]
