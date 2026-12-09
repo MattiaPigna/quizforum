@@ -131,7 +131,7 @@ export function SlideForum({ slide, editable, onEdit, onPickImage, showCorrectMa
         {/* immagine */}
         {withPic && (
           <Picture image={s.image} editable={editable} onPick={onPickImage}
-            className={hasOptions ? 'absolute left-[79px] top-[392px] h-[340px] w-[700px]' : 'absolute left-1/2 top-[392px] h-[340px] w-[760px] -translate-x-1/2'} />
+            className="absolute left-[79px] top-[392px] h-[340px] w-[700px]" />
         )}
 
         {/* risposte */}
@@ -181,13 +181,13 @@ export function SlideForum({ slide, editable, onEdit, onPickImage, showCorrectMa
 
         {/* altri tipi: il contenuto del gioco va in un riquadro verde, leggibile sullo sfondo chiaro */}
         {!hasOptions && (
-          <div className={`absolute left-[79px] right-[81px] flex items-center justify-center ${withPic ? 'bottom-[150px] top-[742px]' : 'bottom-[150px] top-[522px]'}`}>
+          <div className={`absolute flex items-center justify-center ${withPic ? 'left-[812px] right-[81px] top-[392px] bottom-[168px]' : 'left-[79px] right-[81px] bottom-[150px] top-[522px]'}`}>
             {body ? (
-              <div className="flex max-h-full items-center justify-center rounded-[40px] px-10 py-4" style={{ background: `${FORUM.greenDark}ee` }}>{body}</div>
+              <div className="flex max-h-full max-w-full items-center justify-center rounded-[40px] px-10 py-4" style={{ background: `${FORUM.greenDark}ee` }}>{body}</div>
             ) : (
               <div className="text-center" style={dark}>
-                <div style={{ fontSize: withPic ? 60 : 110, lineHeight: 1 }}>{(s.variant && VARIANTS[s.variant]?.icon) || GAME_ICON[s.type] || '🔢'}</div>
-                {!withPic && <div style={{ fontSize: 40, fontFamily: FORUM.fontBody }}>{typeLabel(s)}</div>}
+                <div style={{ fontSize: 110, lineHeight: 1 }}>{(s.variant && VARIANTS[s.variant]?.icon) || GAME_ICON[s.type] || '🔢'}</div>
+                <div style={{ fontSize: 40, fontFamily: FORUM.fontBody }}>{typeLabel(s)}</div>
                 {editable && s.type === 'closest' && <div style={{ fontSize: 34, marginTop: 6 }}>Risposta esatta: {withUnit(s.numericAnswer, s.unit)}{s.noOver ? ' (senza superarlo)' : ''}</div>}
                 {editable && s.type === 'buzzer' && <div style={{ fontSize: 34, marginTop: 6 }}>Risposta: {s.answerText || '—'}</div>}
               </div>

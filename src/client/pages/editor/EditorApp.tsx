@@ -770,6 +770,8 @@ const PROPS: PropDef[] = [
   { section: 'Risposte', label: 'Risposta Corretta', kind: 'select', get: (q) => String(q.correct), set: (q, v) => { q.correct = Number(v); }, when: is('choice', 'fastest', 'truefalse'), options: (q) => (q.type === 'truefalse' ? tfLabels(q) : q.options).map((o, i) => ({ value: String(i), label: `${'ABCDEF'[i]} · ${o || '(vuota)'}` })) },
   { section: 'Risposte', label: 'Risposta esatta (numero)', kind: 'number', get: (q) => q.numericAnswer ?? 0, set: (q, v) => { q.numericAnswer = v; }, when: is('closest') },
   { section: 'Risposte', label: 'Unità di misura', kind: 'text', get: (q) => q.unit ?? '', set: (q, v) => { q.unit = String(v).slice(0, 12) || undefined; }, when: is('closest'), hint: 'Mostrata accanto al numero, es. € o km' },
+  { section: 'Risposte', label: 'Foto a caso', kind: 'custom', when: (q) => q.variant === 'year', get: () => '', set: () => {}, hint: 'Pesca da Wikimedia Commons una foto scattata in Italia con l\'anno certo (dal 1900 a oggi) e imposta da solo l\'anno giusto (serve internet solo adesso)',
+    render: (x, onChange) => <RandomYearButton q={x} onPick={(r) => onChange((s) => { s.image = r.image; s.numericAnswer = r.year; s.text = 'In che anno è stata scattata questa foto?'; s.credit = r.credit; s.notes = r.note; })} /> },
   { section: 'Risposte', label: 'Immagine a caso', kind: 'custom', when: (q) => q.variant === 'aireal', get: () => '', set: () => {}, hint: 'Pesca da Wikimedia Commons un\'immagine AI o una foto vera (serve internet solo adesso) e imposta da solo la risposta giusta',
     render: (x, onChange) => <RandomAiButton q={x} onPick={(r) => onChange((s) => { s.image = r.image; s.correct = r.ai ? 0 : 1; s.credit = r.credit; s.notes = r.note; })} /> },
   { section: 'Risposte', label: 'Crediti immagine', kind: 'text', when: (q) => !!q.image && (q.type === 'truefalse' || q.type === 'choice'), get: (q) => q.credit ?? '', set: (q, v) => { q.credit = String(v) || undefined; }, hint: 'Autore e licenza: compaiono in piccolo sul maxischermo solo alla rivelazione' },
@@ -966,6 +968,26 @@ function miniProps(q: Question): PropDef[] {
 // ---------------- immagini e punti dei Moduli Gioco ----------------
 
 /** AI o realtà?: pesca un'immagine a caso (AI o vera) */
+/** Indovina l'anno: pesca una foto datata scattata in Italia e imposta l'anno giusto */
+function RandomYearButton({ q, onPick }: { q: Question; onPick: (r: { image: string; year: number; credit: string; note: string }) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async () => {
+    setBusy(true); setErr('');
+    try { onPick(await hostApi('/api/random-yearphoto', { method: 'POST' })); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Errore'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div>
+      <button disabled={busy} className="w-full rounded border border-[#2b579a] bg-[#eef3fa] px-2 py-1 text-xs font-bold text-[#2b579a] hover:bg-[#dde8f6] disabled:opacity-60" onClick={go}>
+        {busy ? '⏳ Cerco una foto…' : q.image ? '🎲 Cambia foto a caso' : '🎲 Foto d\'epoca a caso'}
+      </button>
+      {err && <span className="mt-1 block text-[11px] text-[#c00]">{err}</span>}
+    </div>
+  );
+}
+
 function RandomAiButton({ q, onPick }: { q: Question; onPick: (r: { image: string; ai: boolean; credit: string; note: string }) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');

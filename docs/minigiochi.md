@@ -88,6 +88,7 @@ Nello Studio: scheda **Inserisci → Sfide a foto e notizie**. Usano il motore d
 - **Fatto o fake?** (vero/falso): pulsanti "Fatto" e "Fake" per notizie o curiosità assurde.
 - **AI o realtà?** (vero/falso): pulsanti "AI" e "Reale"; si carica la foto come Immagine della domanda.
 - **Indovina l'anno** (più vicino vince): si mostra una foto, si scrive l'anno; vincono i 3 più vicini.
+  - **Foto a caso**: nello Studio, il pulsante "🎲 Foto d'epoca a caso" pesca da Wikimedia Commons una foto scattata in una grande città del mondo (circa una volta su tre in Italia) con l'anno certo (dal 1900 a oggi, ogni decennio con la stessa probabilità) e imposta da solo l'anno giusto. Scarta documenti, cartoline, monete, foto di nudo e le foto con data incerta ("circa", decenni). Alla soluzione compaiono il luogo (es. "Parigi (Francia)") o la didascalia italiana e i crediti. Controllare sempre a occhio che nella foto non sia stampato l'anno.
 - **Quanto costa?** (più vicino vince): unità "€" e regola **senza superarlo** — chi va oltre il prezzo giusto non prende punti. Unità e regola si possono usare anche in qualsiasi domanda "Più vicino vince" (proprietà *Unità di misura* e *Senza superarlo*).
 - Da Excel: nella colonna Tipo scrivere "Fatto o fake", "AI o realtà", "Indovina l'anno", "Quanto costa"; nella colonna Corretta "Fatto"/"Fake", "AI"/"Reale", l'anno o il prezzo.
 

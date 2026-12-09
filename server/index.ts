@@ -14,6 +14,7 @@ import { demoQuiz } from './demo';
 import { Tunnel } from './tunnel';
 import { randomPlace } from './luogo';
 import { randomAiReal } from './aireal';
+import { randomYearPhoto } from './annofoto';
 import type { ClientMessage, Quiz, ServerMessage, Settings } from '../src/shared/types';
 import { DEFAULT_SETTINGS, validNickname } from '../src/shared/types';
 
@@ -364,6 +365,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // Indovina il luogo: foto a caso in Italia da Wikimedia Commons (serve internet solo nello Studio)
   // AI o realtà?: immagine a caso (AI o vera) da Wikimedia Commons
   app.post('/api/random-aireal', requireHost, wrap(() => randomAiReal(store.mediaDir).catch((e) => { throw new AuthError(e instanceof Error ? e.message : String(e)); })));
+  app.post('/api/random-yearphoto', requireHost, wrap(() => randomYearPhoto(store.mediaDir).catch((e) => { throw new AuthError(e instanceof Error ? e.message : String(e)); })));
   app.post('/api/random-place', requireHost, wrap(() => randomPlace(store.mediaDir).catch((e) => { throw new AuthError(e instanceof Error ? e.message : String(e)); })));
 
   if (opts.staticDir && fs.existsSync(opts.staticDir)) {

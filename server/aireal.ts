@@ -29,7 +29,7 @@ const text = (html?: string) =>
   String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#039;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
 
 /** Toglie i metadati: EXIF/commenti dai JPEG, testi (spesso il prompt dell'AI) dai PNG. */
-function stripMeta(buf: Buffer): Buffer {
+export function stripMeta(buf: Buffer): Buffer {
   if (buf[0] === 0xff && buf[1] === 0xd8) {
     const parts: Buffer[] = [buf.subarray(0, 2)];
     let i = 2;
