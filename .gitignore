@@ -4,7 +4,5 @@ release
 /data
 *.log
 sea-config.json.bak
-# credenziali e cache locali: mai su GitHub
-ForumQuiz/data/host.key
-ForumQuiz/data/sessions.json
+# cache del browser integrato
 ForumQuiz/data/webview/
